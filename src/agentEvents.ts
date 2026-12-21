@@ -13,6 +13,11 @@ function field(event: unknown, name: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/** The hook's event name, e.g. `PermissionRequest`. */
+export function hookName(event: unknown): string | undefined {
+  return field(event, "hook_event_name");
+}
+
 export function agentSignal(event: unknown): AgentSignal | null {
   switch (field(event, "hook_event_name")) {
     case "UserPromptSubmit":

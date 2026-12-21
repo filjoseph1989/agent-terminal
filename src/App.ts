@@ -5,7 +5,7 @@
 //                   prompt, or when the shell has no integration)
 //   idle            shell is at its prompt; the prompt line takes input
 //   running         a command is running; keys go straight to it (vim, less, Ctrl+C…)
-import { agentSignal } from "./agentEvents";
+import { agentSignal, hookName } from "./agentEvents";
 import { AgentPane } from "./AgentPane";
 import { runBuiltin, type ViewRequest } from "./builtins";
 import { EditorPanel } from "./EditorPanel";
@@ -13,6 +13,7 @@ import { History } from "./history";
 import {
   appInfo,
   completePath,
+  type FileContents,
   gitChangedFiles,
   gitMarkers,
   isReadError,
@@ -24,6 +25,7 @@ import {
 } from "./ipc";
 import { createLayout } from "./layout";
 import { displayPath } from "./paths";
+import { editRequest, propose, type EditRequest } from "./proposedEdit";
 import { PromptLine, type AgentStatus } from "./PromptLine";
 import { route, type Mode } from "./router";
 import { attachShellIntegration } from "./shellIntegration";
@@ -59,12 +61,19 @@ export async function startApp(root: HTMLElement): Promise<void> {
         agent.interrupt();
     },
   });
+  /** The file shown as a proposed edit, until Claude applies it or the user says no. */
+  let previewPath: string | null = null;
+  /** Bumped by every preview start or end; async work checks it so only the latest wins. */
+  let previewStep = 0;
   const editor = new EditorPanel(() => {
+    previewPath = null;
     unwatchFile().catch(logError);
     if (idle) prompt.focus();
   });
   await onFileChanged((path) => {
-    if (path === editor.path) void refreshFile(path);
+    // During a preview a change means Claude applied the edit: show the real file.
+    if (path === previewPath) void endPreview();
+    else if (path === editor.path) void refreshFile(path);
   });
 
   let agentStatus: AgentStatus = "off";
@@ -79,6 +88,15 @@ export async function startApp(root: HTMLElement): Promise<void> {
     if (ptyId !== agent.ptyId) return;
     const signal = agentSignal(event);
     if (!signal) return;
+    // A new turn, the end of a turn, or a new permission request all mean the previewed
+    // edit was answered (approval also shows up as a file change; "no" only like this).
+    // Not a notification: Claude sends one a few seconds into the same wait.
+    if (
+      previewPath &&
+      (signal.kind !== "needsInput" || hookName(event) === "PermissionRequest")
+    ) {
+      void endPreview();
+    }
     switch (signal.kind) {
       case "working":
         setAgentStatus("working");
@@ -89,6 +107,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
         agent.show();
         agent.focus();
         prompt.notify(`Claude: ${signal.reason} Answer in the Claude pane.`);
+        {
+          const request = editRequest(event);
+          if (request) void previewEdit(request);
+        }
         break;
       case "idle":
         setAgentStatus("idle");
@@ -238,6 +260,50 @@ export async function startApp(root: HTMLElement): Promise<void> {
       if (path !== editor.path) return;
       if (isReadError(err) && err.kind === "notFound") editor.markDeleted();
       else logError(err);
+    }
+  }
+
+  /** Opens Claude's proposed edit in the editor while Claude waits for permission. */
+  async function previewEdit(request: EditRequest): Promise<void> {
+    const step = ++previewStep;
+    let current: FileContents;
+    try {
+      current = await readFile(cwd, request.filePath, true);
+    } catch (err) {
+      if (!isReadError(err) || err.kind !== "notFound") {
+        prompt.notify(
+          `Can't preview Claude's edit: ${isReadError(err) ? err.message : String(err)}`,
+        );
+        return;
+      }
+      // A new file: compare against nothing.
+      const display = displayPath(request.filePath, home);
+      current = { path: request.filePath, display, text: "", plain: false };
+    }
+    if (step !== previewStep) return;
+    const proposal = propose(request, current.text);
+    if (!proposal.ok) {
+      prompt.notify(`Can't preview Claude's edit: ${proposal.reason}.`);
+      return;
+    }
+    previewPath = current.path;
+    await editor.preview(current, proposal.text);
+    // Watching lets the panel switch to the real file as soon as Claude writes it.
+    await watchFile(current.path).catch(logError);
+  }
+
+  /** Leaves preview mode, showing the file as it is on disk (or closing a never-created one). */
+  async function endPreview(): Promise<void> {
+    const path = previewPath;
+    const step = ++previewStep;
+    previewPath = null;
+    if (!path || editor.path !== path) return;
+    try {
+      const file = await readFile(cwd, path, true);
+      const markers = await gitMarkers(file.path);
+      if (step === previewStep) await editor.open(file, markers);
+    } catch {
+      if (step === previewStep) editor.close();
     }
   }
 
