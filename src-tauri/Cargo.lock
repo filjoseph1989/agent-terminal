@@ -15,6 +15,7 @@ dependencies = [
  "notify-debouncer-mini",
  "portable-pty",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]

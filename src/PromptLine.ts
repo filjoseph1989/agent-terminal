@@ -12,7 +12,18 @@ export interface PromptLineOptions {
   onSubmit: (line: string, mode: Mode) => void;
   /** Escape with nothing else to dismiss, e.g. to close the editor panel. */
   onEscape: () => void;
+  /** Ctrl+C on an empty line, e.g. to interrupt Claude. */
+  onInterrupt: () => void;
 }
+
+export type AgentStatus = "off" | "idle" | "working" | "waiting";
+
+const AGENT_LABELS: Readonly<Record<AgentStatus, string>> = {
+  off: "",
+  idle: "",
+  working: "● Claude working…",
+  waiting: "● Claude needs you",
+};
 
 const NEXT_MODE: Readonly<Record<Mode, Mode>> = {
   auto: "shell",
@@ -37,6 +48,7 @@ export class PromptLine {
   private readonly cwd = element("span", "prompt-cwd");
   private readonly status = element("span", "prompt-status");
   private readonly badge = element("span", "prompt-badge");
+  private readonly agent = element("span", "prompt-agent");
   private readonly input = element("input", "prompt-input");
   private mode: Mode = "auto";
 
@@ -44,7 +56,14 @@ export class PromptLine {
     const row = element("div", "prompt-row");
     const caret = element("span", "prompt-caret");
     caret.textContent = "›";
-    row.append(this.cwd, this.status, this.badge, caret, this.input);
+    row.append(
+      this.cwd,
+      this.status,
+      this.agent,
+      this.badge,
+      caret,
+      this.input,
+    );
     this.element.append(this.notice, this.hints, row);
 
     Object.assign(this.input, {
@@ -86,6 +105,11 @@ export class PromptLine {
     this.status.textContent = code ? `✗ ${code}` : "";
   }
 
+  setAgentStatus(status: AgentStatus): void {
+    this.agent.textContent = AGENT_LABELS[status];
+    this.agent.dataset.state = status;
+  }
+
   notify(message: string, tone: "info" | "error" = "info"): void {
     this.notice.textContent = message;
     this.notice.dataset.tone = tone;
@@ -121,8 +145,10 @@ export class PromptLine {
       this.replaceLine(this.options.history.previous(this.input.value));
     else if (key === "ArrowDown") this.replaceLine(this.options.history.next());
     else if (key === "Tab") void this.completeToken();
-    else if (ctrlKey && key === "c") this.clearLine();
-    else if (ctrlKey && key === " ") this.setMode(NEXT_MODE[this.mode]);
+    else if (ctrlKey && key === "c") {
+      if (this.input.value) this.clearLine();
+      else this.options.onInterrupt();
+    } else if (ctrlKey && key === " ") this.setMode(NEXT_MODE[this.mode]);
     else if (key === "Escape") this.escape();
     else return;
     event.preventDefault();

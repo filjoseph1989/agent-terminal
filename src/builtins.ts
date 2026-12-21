@@ -17,6 +17,8 @@ export interface BuiltinContext {
   closeFile: () => void;
   /** Lists uncommitted files to pick from. */
   listChanges: () => void;
+  /** Ends the Claude session and starts a fresh one. */
+  restartAgent: () => void;
   /** Runs `text` in the shell, for built-ins that shadow a real command. */
   runShell: (text: string) => void;
   notify: (message: string, tone?: "info" | "error") => void;
@@ -29,7 +31,6 @@ const isMode = (value: string): value is Mode =>
 /** Built-ins that later phases implement, with the phase that adds them. */
 const COMING: Readonly<Record<string, number>> = {
   edit: 8,
-  "clear-agent": 5,
 };
 
 const VIEW_USAGE = "Usage: view [-f] <file>[:line]";
@@ -68,6 +69,9 @@ export function runBuiltin(text: string, ctx: BuiltinContext): void {
       // With arguments it's the real `diff` command.
       if (args) ctx.runShell(trimmed);
       else ctx.listChanges();
+      return;
+    case "clear-agent":
+      ctx.restartAgent();
       return;
     case "close":
       ctx.closeFile();

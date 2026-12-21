@@ -13,6 +13,7 @@ export interface PtyExit {
 
 const PTY_EXIT_EVENT = "pty-exit";
 const FILE_CHANGED_EVENT = "file-changed";
+const AGENT_HOOK_EVENT = "agent-hook";
 
 export interface AppInfo {
   launchDir: string;
@@ -119,6 +120,40 @@ export function ptySpawn(
     onData(new Uint8Array(buffer));
   });
   return invoke<PtyId>("pty_spawn", { cols, rows, onData: channel });
+}
+
+/** Starts `claude` in the agent pane. Output arrives as raw bytes on `onData`. */
+export function agentSpawn(
+  cols: number,
+  rows: number,
+  onData: (data: Uint8Array) => void,
+): Promise<PtyId> {
+  const channel = new Channel<ArrayBuffer>((buffer) => {
+    onData(new Uint8Array(buffer));
+  });
+  return invoke<PtyId>("agent_spawn", { cols, rows, onData: channel });
+}
+
+export function ptyKill(id: PtyId): Promise<void> {
+  return invoke("pty_kill", { id });
+}
+
+export interface AgentHook {
+  ptyId: PtyId;
+  /** The hook input exactly as Claude Code sent it. */
+  event: unknown;
+}
+
+/** Called when `claude` in one of this window's PTYs runs a hook. */
+export function onAgentHook(
+  handler: (hook: AgentHook) => void,
+): Promise<UnlistenFn> {
+  return getCurrentWebviewWindow().listen<AgentHook>(
+    AGENT_HOOK_EVENT,
+    (event) => {
+      handler(event.payload);
+    },
+  );
 }
 
 export function ptyWrite(id: PtyId, data: string): Promise<void> {

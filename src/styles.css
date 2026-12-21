@@ -37,17 +37,56 @@ body,
 }
 
 .layout-divider {
+  z-index: 1;
+  flex: none;
+}
+
+.layout-divider-vertical {
   width: 5px;
   margin: 0 -2px;
-  z-index: 1;
   cursor: col-resize;
   background: linear-gradient(var(--border), var(--border)) center / 1px 100%
     no-repeat;
 }
 
+.layout-divider-horizontal {
+  height: 5px;
+  margin: -2px 0;
+  cursor: row-resize;
+  background: linear-gradient(var(--border), var(--border)) center / 100% 1px
+    no-repeat;
+}
+
 .layout-divider[hidden],
-.editor-panel[hidden] {
+.editor-panel[hidden],
+.agent-pane[hidden] {
   display: none;
+}
+
+.agent-pane {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 45%;
+  min-height: 120px;
+}
+
+.agent-terminal {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 8px;
+}
+
+.prompt-agent {
+  color: var(--purple);
+}
+
+.prompt-agent:empty {
+  display: none;
+}
+
+.prompt-agent[data-state="waiting"] {
+  color: var(--yellow);
 }
 
 .editor-panel {
