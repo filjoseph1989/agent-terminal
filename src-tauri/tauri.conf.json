@@ -13,7 +13,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "app",
+        "title": "Agent Terminal",
         "width": 800,
         "height": 600
       }
