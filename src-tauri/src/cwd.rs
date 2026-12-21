@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 
 const FLAG: &str = "--cwd";
 
+/// The folder this app instance opened in. Managed as Tauri state.
+pub struct LaunchDir(pub PathBuf);
+
 /// Finds `--cwd <path>` or `--cwd=<path>` in the program arguments.
 /// The last occurrence wins, like most CLI tools.
 pub fn arg_value<I>(args: I) -> Option<PathBuf>

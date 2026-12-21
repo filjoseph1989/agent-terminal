@@ -16,3 +16,8 @@ body,
   height: 100%;
   margin: 0;
 }
+
+#app {
+  box-sizing: border-box;
+  padding: 6px 8px;
+}
