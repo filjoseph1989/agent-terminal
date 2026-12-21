@@ -12,6 +12,7 @@ export interface PtyExit {
 }
 
 const PTY_EXIT_EVENT = "pty-exit";
+const FILE_CHANGED_EVENT = "file-changed";
 
 export interface AppInfo {
   launchDir: string;
@@ -59,6 +60,53 @@ export function readFile(
   allowOutside: boolean,
 ): Promise<FileContents> {
   return invoke<FileContents>("read_file", { cwd, path, allowOutside });
+}
+
+/** 1-based line numbers of uncommitted changes, compared with `HEAD`. */
+export interface ChangeMarkers {
+  added: number[];
+  modified: number[];
+  /** Lines followed by deleted lines; `0` means before the first line. */
+  deletedAfter: number[];
+}
+
+/** Change markers for a file, or `null` when it isn't in a git repository. */
+export function gitMarkers(path: string): Promise<ChangeMarkers | null> {
+  return invoke<ChangeMarkers | null>("git_markers", { path });
+}
+
+export interface ChangedFile {
+  path: string;
+  /** Path relative to the repo root. */
+  display: string;
+  /** Two-letter `git status --porcelain` code. */
+  status: string;
+}
+
+/** Uncommitted files in the repository containing `cwd`. Rejects with a message. */
+export function gitChangedFiles(cwd: string): Promise<ChangedFile[]> {
+  return invoke<ChangedFile[]>("git_changed_files", { cwd });
+}
+
+/** Watches `path` (and its git state) for this window, replacing any earlier watch. */
+export function watchFile(path: string): Promise<void> {
+  return invoke("watch_file", { path });
+}
+
+export function unwatchFile(): Promise<void> {
+  return invoke("unwatch_file");
+}
+
+/** Called when the watched file or its git state changes. */
+export function onFileChanged(
+  handler: (path: string) => void,
+): Promise<UnlistenFn> {
+  return getCurrentWebviewWindow().listen<{ path: string }>(
+    FILE_CHANGED_EVENT,
+    (event) => {
+      handler(event.payload.path);
+    },
+  );
 }
 
 /** Starts the user's login shell. Output arrives as raw bytes on `onData`. */

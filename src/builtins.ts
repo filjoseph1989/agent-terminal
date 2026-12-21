@@ -15,6 +15,10 @@ export interface BuiltinContext {
   setMode: (mode: Mode) => void;
   openFile: (request: ViewRequest) => void;
   closeFile: () => void;
+  /** Lists uncommitted files to pick from. */
+  listChanges: () => void;
+  /** Runs `text` in the shell, for built-ins that shadow a real command. */
+  runShell: (text: string) => void;
   notify: (message: string, tone?: "info" | "error") => void;
 }
 
@@ -25,7 +29,6 @@ const isMode = (value: string): value is Mode =>
 /** Built-ins that later phases implement, with the phase that adds them. */
 const COMING: Readonly<Record<string, number>> = {
   edit: 8,
-  diff: 4,
   "clear-agent": 5,
 };
 
@@ -61,6 +64,11 @@ export function runBuiltin(text: string, ctx: BuiltinContext): void {
       else ctx.notify(VIEW_USAGE, "error");
       return;
     }
+    case "diff":
+      // With arguments it's the real `diff` command.
+      if (args) ctx.runShell(trimmed);
+      else ctx.listChanges();
+      return;
     case "close":
       ctx.closeFile();
       return;

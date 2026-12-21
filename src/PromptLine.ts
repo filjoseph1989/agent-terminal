@@ -170,6 +170,27 @@ export class PromptLine {
     else this.showHints(candidates);
   }
 
+  /** Shows clickable choices above the input; cleared like completion hints. */
+  showChoices(
+    title: string,
+    choices: readonly { label: string; pick: () => void }[],
+  ): void {
+    const heading = document.createElement("div");
+    heading.textContent = title;
+    const buttons = choices.map(({ label, pick }) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "prompt-choice";
+      button.textContent = label;
+      button.addEventListener("click", () => {
+        this.clearHints();
+        pick();
+      });
+      return button;
+    });
+    this.hints.replaceChildren(heading, ...buttons);
+  }
+
   private showHints(candidates: readonly string[]): void {
     const names = candidates.map((c) =>
       c.slice(c.lastIndexOf("/", c.length - 2) + 1),
@@ -180,12 +201,12 @@ export class PromptLine {
   }
 
   private escape(): void {
-    if (this.hints.textContent) this.clearHints();
+    if (this.hints.hasChildNodes()) this.clearHints();
     else this.options.onEscape();
   }
 
   private clearHints(): void {
-    this.hints.textContent = "";
+    this.hints.replaceChildren();
   }
 
   private updateBadge(): void {

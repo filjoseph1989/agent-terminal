@@ -13,7 +13,8 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 
-import type { FileContents } from "./ipc";
+import { changeMarkers, setChangeMarkers } from "./changeMarkers";
+import type { ChangeMarkers, FileContents } from "./ipc";
 
 const theme = EditorView.theme(
   {
@@ -41,6 +42,7 @@ export class EditorPanel {
   private readonly host = document.createElement("div");
   private readonly language = new Compartment();
   private readonly view: EditorView;
+  private openPath: string | null = null;
   /** Bumped on every open, so a slow language load can't apply to a newer file. */
   private generation = 0;
 
@@ -74,11 +76,22 @@ export class EditorPanel {
     return !this.element.hidden;
   }
 
-  async open(file: FileContents, line?: number): Promise<void> {
+  /** Absolute path of the open file, or `null` when the panel is closed. */
+  get path(): string | null {
+    return this.openPath;
+  }
+
+  async open(
+    file: FileContents,
+    markers: ChangeMarkers | null,
+    line?: number,
+  ): Promise<void> {
     const generation = ++this.generation;
     this.view.setState(this.createState(file.text));
+    this.view.dispatch({ effects: setChangeMarkers.of(markers) });
     this.title.textContent = file.display;
     this.title.title = file.path;
+    this.openPath = file.path;
     this.note.textContent = file.plain ? "large file: highlighting off" : "";
     this.element.hidden = false;
     this.scrollToLine(line ?? 1);
@@ -92,9 +105,37 @@ export class EditorPanel {
     }
   }
 
+  /** Shows the file's latest text and markers, keeping the scroll position. */
+  refresh(file: FileContents, markers: ChangeMarkers | null): void {
+    const { doc } = this.view.state;
+    const scrollTop = this.view.scrollDOM.scrollTop;
+    const textChanged = doc.toString() !== file.text;
+    this.view.dispatch({
+      changes: textChanged
+        ? { from: 0, to: doc.length, insert: file.text }
+        : undefined,
+      effects: setChangeMarkers.of(markers),
+    });
+    if (textChanged) {
+      this.view.requestMeasure({
+        read: () => null,
+        write: () => {
+          this.view.scrollDOM.scrollTop = scrollTop;
+        },
+      });
+    }
+    this.note.textContent = file.plain ? "large file: highlighting off" : "";
+  }
+
+  /** Marks the open file as gone, keeping its last contents visible. */
+  markDeleted(): void {
+    this.note.textContent = "deleted on disk";
+  }
+
   close(): void {
     if (!this.isOpen) return;
     this.element.hidden = true;
+    this.openPath = null;
     this.generation += 1;
     this.view.setState(this.createState(""));
     this.onClose();
@@ -103,6 +144,7 @@ export class EditorPanel {
   private createState(text: string): EditorState {
     const extensions: Extension[] = [
       lineNumbers(),
+      changeMarkers(),
       highlightActiveLine(),
       highlightActiveLineGutter(),
       drawSelection(),

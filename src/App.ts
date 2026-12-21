@@ -8,13 +8,27 @@
 import { runBuiltin, type ViewRequest } from "./builtins";
 import { EditorPanel } from "./EditorPanel";
 import { History } from "./history";
-import { appInfo, completePath, isReadError, readFile } from "./ipc";
+import {
+  appInfo,
+  completePath,
+  gitChangedFiles,
+  gitMarkers,
+  isReadError,
+  onFileChanged,
+  readFile,
+  unwatchFile,
+  watchFile,
+} from "./ipc";
 import { createLayout } from "./layout";
 import { displayPath } from "./paths";
 import { PromptLine } from "./PromptLine";
 import { route, type Mode } from "./router";
 import { attachShellIntegration } from "./shellIntegration";
 import { createTerminal } from "./TerminalView";
+
+function logError(err: unknown): void {
+  console.error(err);
+}
 
 export async function startApp(root: HTMLElement): Promise<void> {
   const { launchDir, home } = await appInfo();
@@ -39,7 +53,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
     },
   });
   const editor = new EditorPanel(() => {
+    unwatchFile().catch(logError);
     if (idle) prompt.focus();
+  });
+  await onFileChanged((path) => {
+    if (path === editor.path) void refreshFile(path);
   });
   prompt.setCwd(displayPath(cwd, home));
   prompt.hide();
@@ -122,6 +140,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
           closeFile: () => {
             editor.close();
           },
+          listChanges: () => {
+            void listChanges();
+          },
+          runShell: (text) => {
+            session.send(`${text}\r`);
+          },
           notify: (message, tone) => {
             prompt.notify(message, tone);
           },
@@ -135,9 +159,48 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   async function openFile({ path, line, force }: ViewRequest): Promise<void> {
     try {
-      await editor.open(await readFile(cwd, path, force), line);
+      const file = await readFile(cwd, path, force);
+      await editor.open(file, await gitMarkers(file.path), line);
+      await watchFile(file.path);
     } catch (err) {
       prompt.notify(isReadError(err) ? err.message : String(err), "error");
+    }
+  }
+
+  /** Reloads the open file after it, or its git state, changed on disk. */
+  async function refreshFile(path: string): Promise<void> {
+    try {
+      // The file was already allowed when opened, so skip the project-folder check.
+      const [file, markers] = await Promise.all([
+        readFile(cwd, path, true),
+        gitMarkers(path),
+      ]);
+      if (path === editor.path) editor.refresh(file, markers);
+    } catch (err) {
+      if (path !== editor.path) return;
+      if (isReadError(err) && err.kind === "notFound") editor.markDeleted();
+      else logError(err);
+    }
+  }
+
+  async function listChanges(): Promise<void> {
+    try {
+      const files = await gitChangedFiles(cwd);
+      if (files.length === 0) {
+        prompt.notify("No uncommitted changes.");
+        return;
+      }
+      prompt.showChoices(
+        `${files.length} changed file${files.length === 1 ? "" : "s"}. Click one to view it:`,
+        files.map((file) => ({
+          label: `${file.status.trim()} ${file.display}`,
+          pick: () => {
+            void openFile({ path: file.path, force: true });
+          },
+        })),
+      );
+    } catch (err) {
+      prompt.notify(String(err), "error");
     }
   }
 
