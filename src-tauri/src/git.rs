@@ -7,6 +7,8 @@ use std::process::Command;
 
 use serde::Serialize;
 
+use crate::login_path;
+
 /// 1-based line numbers of uncommitted changes, compared with `HEAD`.
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -29,15 +31,14 @@ pub struct ChangedFile {
 
 /// Runs git in `dir`; returns stdout when it succeeds.
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
-        // Never take optional locks (e.g. `status` refreshing the index): we run in the
-        // background, and an index write would trigger our own watcher again.
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .ok()?;
+    let mut command = Command::new("git");
+    // Never take optional locks (e.g. `status` refreshing the index): we run in the
+    // background, and an index write would trigger our own watcher again.
+    command.env("GIT_OPTIONAL_LOCKS", "0");
+    if let Some(path) = login_path::get() {
+        command.env("PATH", path);
+    }
+    let output = command.arg("-C").arg(dir).args(args).output().ok()?;
     output
         .status
         .success()

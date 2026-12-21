@@ -1,0 +1,14 @@
+#!/bin/bash
+# Opens an Agent Terminal window in a folder: `agent-terminal [folder]` (default: here).
+# If the app is already running, the new window opens in that same app.
+set -euo pipefail
+
+dir="${1:-$PWD}"
+if [[ ! -d "$dir" ]]; then
+  echo "agent-terminal: $dir: not a folder" >&2
+  exit 1
+fi
+dir="$(cd "$dir" && pwd -P)"
+
+# -n starts a second process; it passes the folder to the running app and exits.
+open -n -a "Agent Terminal" --args --cwd "$dir"

@@ -5,9 +5,13 @@ mod files;
 mod git;
 mod hook;
 mod ipc;
+mod login_path;
 mod pty;
 mod shell_integration;
 mod watch;
+mod window;
+
+use std::ffi::OsString;
 
 use tauri::{Manager, RunEvent, WindowEvent};
 
@@ -17,8 +21,6 @@ use hook::HookServer;
 use pty::PtyManager;
 use watch::Watchers;
 
-const APP_NAME: &str = "Agent Terminal";
-
 /// Entry point for hook mode: forwards a Claude Code hook event to the running app.
 pub fn forward_hook() {
     hook::forward_stdin();
@@ -27,25 +29,30 @@ pub fn forward_hook() {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must come first: a second launch hands its folder to this process and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let home = app.state::<Dirs>().home.clone();
+            let launch = window::launch_dir(args.into_iter().skip(1).map(OsString::from), &home);
+            if let Err(err) = window::open(app, launch) {
+                eprintln!("agent-terminal: could not open a window: {err}");
+            }
+        }))
         .manage(PtyManager::default())
         .manage(Watchers::default())
         .setup(|app| {
+            login_path::resolve_in_background();
             let home = app.path().home_dir()?;
-            let cwd = cwd::resolve(cwd::arg_value(std::env::args_os().skip(1)), &home);
-
-            let window = app
-                .get_webview_window("main")
-                .ok_or("main window not found")?;
-            window.set_title(&format!("{APP_NAME}: {}", cwd::display(&cwd, &home)))?;
-
-            app.manage(Dirs { launch: cwd, home });
+            let launch = window::launch_dir(std::env::args_os().skip(1), &home);
+            app.manage(Dirs::new(home));
             app.manage(HookServer::start(app.handle().clone())?);
+            window::open(app.handle(), launch)?;
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
                 window.state::<PtyManager>().kill_window(window.label());
                 window.state::<Watchers>().remove(window.label());
+                window.state::<Dirs>().forget(window.label());
             }
         })
         .invoke_handler(tauri::generate_handler![
