@@ -1,12 +1,18 @@
 mod cwd;
+mod ipc;
+mod pty;
 
-use tauri::Manager;
+use tauri::{Manager, RunEvent, WindowEvent};
+
+use cwd::LaunchDir;
+use pty::PtyManager;
 
 const APP_NAME: &str = "Agent Terminal";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(PtyManager::default())
         .setup(|app| {
             let home = app.path().home_dir()?;
             let cwd = cwd::resolve(cwd::arg_value(std::env::args_os().skip(1)), &home);
@@ -16,8 +22,24 @@ pub fn run() {
                 .ok_or("main window not found")?;
             window.set_title(&format!("{APP_NAME}: {}", cwd::display(&cwd, &home)))?;
 
+            app.manage(LaunchDir(cwd));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .on_window_event(|window, event| {
+            if let WindowEvent::Destroyed = event {
+                window.state::<PtyManager>().kill_window(window.label());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            pty::pty_spawn,
+            pty::pty_write,
+            pty::pty_resize,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<PtyManager>().kill_all();
+            }
+        });
 }

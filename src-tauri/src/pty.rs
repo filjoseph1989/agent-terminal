@@ -1,0 +1,188 @@
+//! Pseudo-terminals: spawns the user's login shell and streams its output to the webview.
+
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+
+use crate::cwd::LaunchDir;
+use crate::ipc::{PTY_EXIT_EVENT, PtyExit, PtyId};
+
+const READ_BUFFER_SIZE: usize = 64 * 1024;
+
+type CmdResult<T> = Result<T, String>;
+
+fn to_message(err: impl std::fmt::Display) -> String {
+    err.to_string()
+}
+
+/// Locks a mutex, recovering the data if another thread panicked while holding it.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One running PTY. Each part has its own lock so a slow write never blocks resize or kill.
+struct Session {
+    window: String,
+    master: Mutex<Box<dyn MasterPty + Send>>,
+    writer: Mutex<Box<dyn Write + Send>>,
+    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+}
+
+impl Session {
+    fn kill(&self) {
+        // The process may already be gone; nothing useful to do with the error.
+        let _ = lock(&self.killer).kill();
+    }
+}
+
+#[derive(Default)]
+pub struct PtyManager {
+    next_id: AtomicU32,
+    sessions: Mutex<HashMap<PtyId, Arc<Session>>>,
+}
+
+impl PtyManager {
+    fn get(&self, id: PtyId) -> CmdResult<Arc<Session>> {
+        lock(&self.sessions)
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| format!("no PTY with id {id}"))
+    }
+
+    fn remove(&self, id: PtyId) -> Option<Arc<Session>> {
+        lock(&self.sessions).remove(&id)
+    }
+
+    /// Kills every PTY owned by a window. Call when the window closes.
+    pub fn kill_window(&self, window: &str) {
+        let doomed: Vec<_> = {
+            let mut sessions = lock(&self.sessions);
+            let ids: Vec<_> = sessions
+                .iter()
+                .filter(|(_, s)| s.window == window)
+                .map(|(id, _)| *id)
+                .collect();
+            ids.iter().filter_map(|id| sessions.remove(id)).collect()
+        };
+        doomed.iter().for_each(|s| s.kill());
+    }
+
+    /// Kills every PTY. Call when the app exits.
+    pub fn kill_all(&self) {
+        let doomed: Vec<_> = lock(&self.sessions).drain().map(|(_, s)| s).collect();
+        doomed.iter().for_each(|s| s.kill());
+    }
+}
+
+fn size(cols: u16, rows: u16) -> PtySize {
+    PtySize {
+        rows,
+        cols,
+        pixel_width: 0,
+        pixel_height: 0,
+    }
+}
+
+/// Starts the user's login shell in the window's folder.
+/// Output is sent as raw bytes on `on_data`; exit is reported with [`PTY_EXIT_EVENT`].
+#[tauri::command]
+pub fn pty_spawn(
+    window: WebviewWindow,
+    manager: State<'_, PtyManager>,
+    launch_dir: State<'_, LaunchDir>,
+    cols: u16,
+    rows: u16,
+    on_data: Channel,
+) -> CmdResult<PtyId> {
+    let pair = native_pty_system()
+        .openpty(size(cols, rows))
+        .map_err(to_message)?;
+
+    let mut cmd = CommandBuilder::new_default_prog();
+    cmd.cwd(&launch_dir.0);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    cmd.env("TERM_PROGRAM", "AgentTerminal");
+
+    let mut child = pair.slave.spawn_command(cmd).map_err(to_message)?;
+    // Close our copy of the slave side so the reader sees EOF when the shell exits.
+    drop(pair.slave);
+
+    let reader = pair.master.try_clone_reader().map_err(to_message)?;
+    let writer = pair.master.take_writer().map_err(to_message)?;
+    let id = manager.next_id.fetch_add(1, Ordering::Relaxed);
+    let label = window.label().to_string();
+
+    lock(&manager.sessions).insert(
+        id,
+        Arc::new(Session {
+            window: label.clone(),
+            master: Mutex::new(pair.master),
+            writer: Mutex::new(writer),
+            killer: Mutex::new(child.clone_killer()),
+        }),
+    );
+
+    let app = window.app_handle().clone();
+    std::thread::Builder::new()
+        .name(format!("pty-{id}"))
+        .spawn(move || {
+            pump_output(reader, &on_data);
+            let code = child.wait().ok().map(|status| status.exit_code());
+            finish(&app, &label, id, code);
+        })
+        .map_err(to_message)?;
+
+    Ok(id)
+}
+
+/// Forwards PTY output to the webview until the process exits or the window goes away.
+fn pump_output(mut reader: Box<dyn Read + Send>, on_data: &Channel) {
+    let mut buf = vec![0; READ_BUFFER_SIZE];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if on_data
+                    .send(InvokeResponseBody::Raw(buf[..n].to_vec()))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn finish(app: &AppHandle, window: &str, id: PtyId, code: Option<u32>) {
+    app.state::<PtyManager>().remove(id);
+    // The window may already be closed.
+    let _ = app.emit_to(window, PTY_EXIT_EVENT, PtyExit { id, code });
+}
+
+/// Writes keystrokes or pasted text to the PTY. Async so a full PTY buffer can't freeze the UI.
+#[tauri::command]
+pub async fn pty_write(manager: State<'_, PtyManager>, id: PtyId, data: String) -> CmdResult<()> {
+    let session = manager.get(id)?;
+    let mut writer = lock(&session.writer);
+    writer.write_all(data.as_bytes()).map_err(to_message)?;
+    writer.flush().map_err(to_message)
+}
+
+#[tauri::command]
+pub fn pty_resize(
+    manager: State<'_, PtyManager>,
+    id: PtyId,
+    cols: u16,
+    rows: u16,
+) -> CmdResult<()> {
+    let session = manager.get(id)?;
+    lock(&session.master)
+        .resize(size(cols, rows))
+        .map_err(to_message)
+}
