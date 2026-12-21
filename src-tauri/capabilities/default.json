@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
-  "windows": ["main"],
+  "description": "Capability for every app window (labels main-1, main-2\u2026)",
+  "windows": ["main-*"],
   "permissions": ["core:default"]
 }

@@ -159,7 +159,7 @@ pub fn pty_spawn(
     on_data: Channel,
 ) -> CmdResult<PtyId> {
     let mut cmd = CommandBuilder::new_default_prog();
-    cmd.cwd(&dirs.launch);
+    cmd.cwd(dirs.launch(window.label()));
     install_shell_integration(&window, &mut cmd);
     manager.start(&window, manager.allocate_id(), cmd, (cols, rows), on_data)
 }

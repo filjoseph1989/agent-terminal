@@ -83,7 +83,7 @@ pub fn agent_spawn(
             shell_quote(&settings_path.to_string_lossy())
         ),
     ]);
-    cmd.cwd(&dirs.launch);
+    cmd.cwd(dirs.launch(window.label()));
     for var in API_KEY_VARS {
         cmd.env_remove(var);
     }

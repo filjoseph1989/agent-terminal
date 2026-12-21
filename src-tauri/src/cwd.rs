@@ -1,18 +1,49 @@
-//! Working directory the window opens in, taken from `--cwd <path>`.
+//! The folder each window opens in, taken from `--cwd <path>`.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{State, WebviewWindow};
 
 const FLAG: &str = "--cwd";
 
-/// Folders resolved once at startup. Managed as Tauri state.
+/// The home folder and each window's launch folder. Managed as Tauri state.
 pub struct Dirs {
-    /// The folder this app instance opened in.
-    pub launch: PathBuf,
     pub home: PathBuf,
+    launch: Mutex<HashMap<String, PathBuf>>,
+}
+
+impl Dirs {
+    pub fn new(home: PathBuf) -> Self {
+        Self {
+            home,
+            launch: Mutex::default(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, PathBuf>> {
+        self.launch.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Records the folder a window opens in. Call before the window loads its page.
+    pub fn set_launch(&self, window: &str, dir: PathBuf) {
+        self.lock().insert(window.to_string(), dir);
+    }
+
+    /// The folder `window` opened in (home if unknown).
+    pub fn launch(&self, window: &str) -> PathBuf {
+        self.lock()
+            .get(window)
+            .cloned()
+            .unwrap_or_else(|| self.home.clone())
+    }
+
+    pub fn forget(&self, window: &str) {
+        self.lock().remove(window);
+    }
 }
 
 #[derive(Serialize)]
@@ -23,9 +54,9 @@ pub struct AppInfo {
 }
 
 #[tauri::command]
-pub fn app_info(dirs: State<'_, Dirs>) -> AppInfo {
+pub fn app_info(window: WebviewWindow, dirs: State<'_, Dirs>) -> AppInfo {
     AppInfo {
-        launch_dir: dirs.launch.to_string_lossy().into_owned(),
+        launch_dir: dirs.launch(window.label()).to_string_lossy().into_owned(),
         home: dirs.home.to_string_lossy().into_owned(),
     }
 }

@@ -1,0 +1,49 @@
+//! Opening app windows. Every window is created here (none come from `tauri.conf.json`),
+//! each with its own launch folder, shell and Claude session.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use tauri::window::Color;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+use crate::cwd::{self, Dirs};
+
+const APP_NAME: &str = "Agent Terminal";
+/// Labels are `main-1`, `main-2`…; `capabilities/default.json` grants `main-*`.
+const LABEL_PREFIX: &str = "main-";
+/// Matches `--bg` in styles.css, so a new window doesn't flash white.
+const BACKGROUND: Color = Color(0x0e, 0x11, 0x16, 0xff);
+
+static NEXT_WINDOW: AtomicU32 = AtomicU32::new(1);
+
+/// Opens a new window whose shell and Claude session start in `launch`.
+pub fn open(app: &AppHandle, launch: PathBuf) -> tauri::Result<()> {
+    let label = format!(
+        "{LABEL_PREFIX}{}",
+        NEXT_WINDOW.fetch_add(1, Ordering::Relaxed)
+    );
+    let dirs = app.state::<Dirs>();
+    let title = format!("{APP_NAME}: {}", cwd::display(&launch, &dirs.home));
+    // Recorded before the page loads, because the page asks for it at startup.
+    dirs.set_launch(&label, launch);
+
+    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::default())
+        .title(title)
+        .inner_size(1100.0, 720.0)
+        .min_inner_size(480.0, 320.0)
+        .background_color(BACKGROUND)
+        .build();
+    if window.is_err() {
+        dirs.forget(&label);
+    }
+    window.map(|_| ())
+}
+
+/// The launch folder for a command line: `--cwd` if given, else home.
+pub fn launch_dir<I: IntoIterator<Item = std::ffi::OsString>>(
+    args: I,
+    home: &std::path::Path,
+) -> PathBuf {
+    cwd::resolve(cwd::arg_value(args), home)
+}

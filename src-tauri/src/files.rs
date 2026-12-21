@@ -7,6 +7,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::cwd::{self, Dirs};
+use tauri::WebviewWindow;
 
 /// Larger files are refused: the whole file is sent to the webview in one message.
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
@@ -66,11 +67,12 @@ fn resolve(input: &str, cwd: &Path, home: &Path) -> PathBuf {
 fn read(
     input: &str,
     cwd: &Path,
-    dirs: &Dirs,
+    root: &Path,
+    home: &Path,
     allow_outside: bool,
 ) -> Result<FileContents, ReadError> {
-    let shown = |path: &Path| cwd::display(path, &dirs.home);
-    let requested = resolve(input, cwd, &dirs.home);
+    let shown = |path: &Path| cwd::display(path, home);
+    let requested = resolve(input, cwd, home);
 
     let path = requested.canonicalize().map_err(|_| {
         ReadError::new(
@@ -87,10 +89,7 @@ fn read(
         ));
     }
 
-    let root = dirs
-        .launch
-        .canonicalize()
-        .unwrap_or_else(|_| dirs.launch.clone());
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     if !allow_outside && !path.starts_with(&root) {
         return Err(ReadError::new(
             ReadErrorKind::OutsideProject,
@@ -138,9 +137,11 @@ pub async fn read_file(
     cwd: String,
     path: String,
     allow_outside: bool,
+    window: WebviewWindow,
     dirs: State<'_, Dirs>,
 ) -> Result<FileContents, ReadError> {
-    read(&path, Path::new(&cwd), &dirs, allow_outside)
+    let root = dirs.launch(window.label());
+    read(&path, Path::new(&cwd), &root, &dirs.home, allow_outside)
 }
 
 #[cfg(test)]
@@ -148,7 +149,8 @@ mod tests {
     use super::*;
 
     /// `<tmp>/<name>/project/{notes.md, data.bin}` and `<tmp>/<name>/outside.txt`.
-    fn fixture(name: &str) -> (Dirs, PathBuf) {
+    /// Returns (home, project); the project folder is also the launch folder.
+    fn fixture(name: &str) -> (PathBuf, PathBuf) {
         let base = std::env::temp_dir()
             .canonicalize()
             .unwrap()
@@ -159,11 +161,7 @@ mod tests {
         fs::write(project.join("notes.md"), "# hi\n").unwrap();
         fs::write(project.join("data.bin"), [1, 0, 2]).unwrap();
         fs::write(base.join("outside.txt"), "x").unwrap();
-        let dirs = Dirs {
-            launch: project.clone(),
-            home: base.clone(),
-        };
-        (dirs, project)
+        (base, project)
     }
 
     fn kind(result: Result<FileContents, ReadError>) -> ReadErrorKind {
@@ -172,8 +170,8 @@ mod tests {
 
     #[test]
     fn reads_a_text_file_relative_to_cwd() {
-        let (dirs, project) = fixture("text");
-        let file = read("notes.md", &project, &dirs, false).unwrap();
+        let (home, project) = fixture("text");
+        let file = read("notes.md", &project, &project, &home, false).unwrap();
         assert_eq!(file.text, "# hi\n");
         assert_eq!(file.display, "~/project/notes.md");
         assert!(!file.plain);
@@ -181,34 +179,34 @@ mod tests {
 
     #[test]
     fn expands_home() {
-        let (dirs, project) = fixture("home");
-        assert!(read("~/project/notes.md", &project, &dirs, false).is_ok());
+        let (home, project) = fixture("home");
+        assert!(read("~/project/notes.md", &project, &project, &home, false).is_ok());
     }
 
     #[test]
     fn refuses_missing_folders_and_binaries() {
-        let (dirs, project) = fixture("refuse");
+        let (home, project) = fixture("refuse");
         assert_eq!(
-            kind(read("nope.txt", &project, &dirs, false)),
+            kind(read("nope.txt", &project, &project, &home, false)),
             ReadErrorKind::NotFound
         );
         assert_eq!(
-            kind(read(".", &project, &dirs, false)),
+            kind(read(".", &project, &project, &home, false)),
             ReadErrorKind::NotAFile
         );
         assert_eq!(
-            kind(read("data.bin", &project, &dirs, false)),
+            kind(read("data.bin", &project, &project, &home, false)),
             ReadErrorKind::Binary
         );
     }
 
     #[test]
     fn asks_before_reading_outside_the_project() {
-        let (dirs, project) = fixture("outside");
+        let (home, project) = fixture("outside");
         assert_eq!(
-            kind(read("../outside.txt", &project, &dirs, false)),
+            kind(read("../outside.txt", &project, &project, &home, false)),
             ReadErrorKind::OutsideProject
         );
-        assert!(read("../outside.txt", &project, &dirs, true).is_ok());
+        assert!(read("../outside.txt", &project, &project, &home, true).is_ok());
     }
 }
