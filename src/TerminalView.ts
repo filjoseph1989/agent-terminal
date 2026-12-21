@@ -5,6 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 
 import {
   onPtyExit,
+  ptyKill,
   ptyResize,
   ptySpawn,
   ptyWrite,
@@ -37,14 +38,24 @@ const theme: ITheme = {
 
 export interface TerminalSession {
   readonly term: Terminal;
-  /** Sends text to the shell as if typed. */
+  /** The PTY running the process. */
+  readonly id: PtyId;
+  /** Sends text to the process as if typed. */
   send: (data: string) => void;
+  /** Stops the process. */
+  kill: () => void;
+  /** Stops listening and removes the terminal from the page. */
+  dispose: () => void;
 }
 
-export interface TerminalHooks {
-  /** Called before the shell starts, so handlers see its very first output. */
-  beforeSpawn: (term: Terminal) => void;
-  onExit: () => void;
+export interface TerminalOptions {
+  /** Starts the process; defaults to the user's login shell. */
+  spawn?: typeof ptySpawn;
+  /** Called before the process starts, so handlers see its very first output. */
+  beforeSpawn?: (term: Terminal) => void;
+  /** Called with every chunk of output, after it's written to the terminal. */
+  onOutput?: () => void;
+  onExit?: (code: number | null) => void;
 }
 
 /** GPU rendering is much faster; xterm falls back to its DOM renderer if WebGL is unavailable. */
@@ -64,11 +75,12 @@ function logError(err: unknown): void {
   console.error(err);
 }
 
-/** Opens a terminal in `container`, connected to a new login shell. */
+/** Opens a terminal in `container`, connected to a new process. */
 export async function createTerminal(
   container: HTMLElement,
-  hooks: TerminalHooks,
+  options: TerminalOptions = {},
 ): Promise<TerminalSession> {
+  const { spawn = ptySpawn, beforeSpawn, onOutput, onExit } = options;
   const term = new Terminal({
     fontFamily: '"JetBrains Mono", Menlo, monospace',
     fontSize: 13,
@@ -82,26 +94,27 @@ export async function createTerminal(
   term.open(container);
   loadWebgl(term);
   fit.fit();
-  hooks.beforeSpawn(term);
+  beforeSpawn?.(term);
 
   const session: { id?: PtyId; exited: boolean } = { exited: false };
-  // Exits that arrive before `ptySpawn` returns, so a shell that dies at once is still reported.
+  // Exits that arrive before `spawn` returns, so a process that dies at once is still reported.
   const earlyExits = new Map<PtyId, PtyExit>();
 
   const handleExit = (exit: PtyExit): void => {
     session.exited = true;
     const status = exit.code === null ? "" : ` with code ${exit.code}`;
     term.write(`\r\n\x1b[2m[process exited${status}]\x1b[0m\r\n`);
-    hooks.onExit();
+    onExit?.(exit.code);
   };
 
-  await onPtyExit((exit) => {
+  const unlisten = await onPtyExit((exit) => {
     if (session.id === undefined) earlyExits.set(exit.id, exit);
     else if (exit.id === session.id) handleExit(exit);
   });
 
-  const id = await ptySpawn(term.cols, term.rows, (data) => {
+  const id = await spawn(term.cols, term.rows, (data) => {
     term.write(data);
+    onOutput?.();
   });
   session.id = id;
   const early = earlyExits.get(id);
@@ -114,9 +127,23 @@ export async function createTerminal(
   term.onResize(({ cols, rows }) => {
     if (!session.exited) ptyResize(id, cols, rows).catch(logError);
   });
-  new ResizeObserver(() => {
-    fit.fit();
-  }).observe(container);
+  const observer = new ResizeObserver(() => {
+    // Skip while hidden: fitting a zero-size element breaks the layout.
+    if (container.offsetWidth > 0) fit.fit();
+  });
+  observer.observe(container);
 
-  return { term, send };
+  return {
+    term,
+    id,
+    send,
+    kill: () => {
+      if (!session.exited) ptyKill(id).catch(logError);
+    },
+    dispose: () => {
+      unlisten();
+      observer.disconnect();
+      term.dispose();
+    },
+  };
 }

@@ -5,6 +5,8 @@
 //                   prompt, or when the shell has no integration)
 //   idle            shell is at its prompt; the prompt line takes input
 //   running         a command is running; keys go straight to it (vim, less, Ctrl+C…)
+import { agentSignal } from "./agentEvents";
+import { AgentPane } from "./AgentPane";
 import { runBuiltin, type ViewRequest } from "./builtins";
 import { EditorPanel } from "./EditorPanel";
 import { History } from "./history";
@@ -14,6 +16,7 @@ import {
   gitChangedFiles,
   gitMarkers,
   isReadError,
+  onAgentHook,
   onFileChanged,
   readFile,
   unwatchFile,
@@ -21,7 +24,7 @@ import {
 } from "./ipc";
 import { createLayout } from "./layout";
 import { displayPath } from "./paths";
-import { PromptLine } from "./PromptLine";
+import { PromptLine, type AgentStatus } from "./PromptLine";
 import { route, type Mode } from "./router";
 import { attachShellIntegration } from "./shellIntegration";
 import { createTerminal } from "./TerminalView";
@@ -51,6 +54,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onEscape: () => {
       editor.close();
     },
+    onInterrupt: () => {
+      if (agentStatus === "working" || agentStatus === "waiting")
+        agent.interrupt();
+    },
   });
   const editor = new EditorPanel(() => {
     unwatchFile().catch(logError);
@@ -59,11 +66,56 @@ export async function startApp(root: HTMLElement): Promise<void> {
   await onFileChanged((path) => {
     if (path === editor.path) void refreshFile(path);
   });
+
+  let agentStatus: AgentStatus = "off";
+  const setAgentStatus = (status: AgentStatus): void => {
+    agentStatus = status;
+    prompt.setAgentStatus(status);
+  };
+  const agent = new AgentPane(() => {
+    setAgentStatus("off");
+  });
+  await onAgentHook(({ ptyId, event }) => {
+    if (ptyId !== agent.ptyId) return;
+    const signal = agentSignal(event);
+    if (!signal) return;
+    switch (signal.kind) {
+      case "working":
+        setAgentStatus("working");
+        break;
+      case "needsInput":
+        // Claude's own prompt asks the question; bring it into view and give it the keys.
+        setAgentStatus("waiting");
+        agent.show();
+        agent.focus();
+        prompt.notify(`Claude: ${signal.reason} Answer in the Claude pane.`);
+        break;
+      case "idle":
+        setAgentStatus("idle");
+        if (idle) prompt.focus();
+        break;
+    }
+  });
+
   prompt.setCwd(displayPath(cwd, home));
   prompt.hide();
   const layout = createLayout(root);
   layout.main.append(pane, prompt.element);
-  layout.attachPanel(editor.element);
+  layout.attachBottom(agent.element, prompt.element);
+  layout.attachSide(editor.element);
+
+  // Cmd+J shows or hides the Claude pane (starting it on first use).
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (!event.metaKey || event.key !== "j") return;
+      event.preventDefault();
+      agent.toggle().catch((err: unknown) => {
+        prompt.notify(`Could not start Claude: ${String(err)}`, "error");
+      });
+    },
+    { capture: true },
+  );
 
   const session = await createTerminal(pane, {
     beforeSpawn: (term) => {
@@ -143,6 +195,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
           listChanges: () => {
             void listChanges();
           },
+          restartAgent: () => {
+            setAgentStatus("off");
+            agent.restart().catch(logError);
+          },
           runShell: (text) => {
             session.send(`${text}\r`);
           },
@@ -152,7 +208,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
         });
         break;
       case "agent":
-        prompt.notify(`Claude arrives in Phase 5. You asked: ${target.text}`);
+        agent.ask(target.text).catch((err: unknown) => {
+          prompt.notify(`Could not reach Claude: ${String(err)}`, "error");
+        });
         break;
     }
   }

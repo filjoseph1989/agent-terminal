@@ -47,6 +47,15 @@ pub struct PtyManager {
     sessions: Mutex<HashMap<PtyId, Arc<Session>>>,
 }
 
+fn size(cols: u16, rows: u16) -> PtySize {
+    PtySize {
+        rows,
+        cols,
+        pixel_width: 0,
+        pixel_height: 0,
+    }
+}
+
 impl PtyManager {
     fn get(&self, id: PtyId) -> CmdResult<Arc<Session>> {
         lock(&self.sessions)
@@ -78,19 +87,68 @@ impl PtyManager {
         let doomed: Vec<_> = lock(&self.sessions).drain().map(|(_, s)| s).collect();
         doomed.iter().for_each(|s| s.kill());
     }
-}
 
-fn size(cols: u16, rows: u16) -> PtySize {
-    PtySize {
-        rows,
-        cols,
-        pixel_width: 0,
-        pixel_height: 0,
+    /// Reserves an id, so it can be passed to the process before it starts.
+    pub fn allocate_id(&self) -> PtyId {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// The window that owns a PTY, if it's still running.
+    pub fn window_of(&self, id: PtyId) -> Option<String> {
+        lock(&self.sessions).get(&id).map(|s| s.window.clone())
+    }
+
+    /// Runs `cmd` in a new PTY under `id`. Output is sent as raw bytes on `on_data`;
+    /// exit is reported with [`PTY_EXIT_EVENT`].
+    pub fn start(
+        &self,
+        window: &WebviewWindow,
+        id: PtyId,
+        mut cmd: CommandBuilder,
+        (cols, rows): (u16, u16),
+        on_data: Channel,
+    ) -> CmdResult<PtyId> {
+        let pair = native_pty_system()
+            .openpty(size(cols, rows))
+            .map_err(to_message)?;
+
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+        cmd.env("TERM_PROGRAM", "AgentTerminal");
+
+        let mut child = pair.slave.spawn_command(cmd).map_err(to_message)?;
+        // Close our copy of the slave side so the reader sees EOF when the process exits.
+        drop(pair.slave);
+
+        let reader = pair.master.try_clone_reader().map_err(to_message)?;
+        let writer = pair.master.take_writer().map_err(to_message)?;
+        let label = window.label().to_string();
+
+        lock(&self.sessions).insert(
+            id,
+            Arc::new(Session {
+                window: label.clone(),
+                master: Mutex::new(pair.master),
+                writer: Mutex::new(writer),
+                killer: Mutex::new(child.clone_killer()),
+            }),
+        );
+
+        let app = window.app_handle().clone();
+        std::thread::Builder::new()
+            .name(format!("pty-{id}"))
+            .spawn(move || {
+                pump_output(reader, &on_data);
+                let code = child.wait().ok().map(|status| status.exit_code());
+                finish(&app, &label, id, code);
+            })
+            .map_err(to_message)?;
+
+        Ok(id)
     }
 }
 
 /// Starts the user's login shell in the window's folder.
-/// Output is sent as raw bytes on `on_data`; exit is reported with [`PTY_EXIT_EVENT`].
 #[tauri::command]
 pub fn pty_spawn(
     window: WebviewWindow,
@@ -100,47 +158,10 @@ pub fn pty_spawn(
     rows: u16,
     on_data: Channel,
 ) -> CmdResult<PtyId> {
-    let pair = native_pty_system()
-        .openpty(size(cols, rows))
-        .map_err(to_message)?;
-
     let mut cmd = CommandBuilder::new_default_prog();
     cmd.cwd(&dirs.launch);
-    cmd.env("TERM", "xterm-256color");
-    cmd.env("COLORTERM", "truecolor");
-    cmd.env("TERM_PROGRAM", "AgentTerminal");
     install_shell_integration(&window, &mut cmd);
-
-    let mut child = pair.slave.spawn_command(cmd).map_err(to_message)?;
-    // Close our copy of the slave side so the reader sees EOF when the shell exits.
-    drop(pair.slave);
-
-    let reader = pair.master.try_clone_reader().map_err(to_message)?;
-    let writer = pair.master.take_writer().map_err(to_message)?;
-    let id = manager.next_id.fetch_add(1, Ordering::Relaxed);
-    let label = window.label().to_string();
-
-    lock(&manager.sessions).insert(
-        id,
-        Arc::new(Session {
-            window: label.clone(),
-            master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
-            killer: Mutex::new(child.clone_killer()),
-        }),
-    );
-
-    let app = window.app_handle().clone();
-    std::thread::Builder::new()
-        .name(format!("pty-{id}"))
-        .spawn(move || {
-            pump_output(reader, &on_data);
-            let code = child.wait().ok().map(|status| status.exit_code());
-            finish(&app, &label, id, code);
-        })
-        .map_err(to_message)?;
-
-    Ok(id)
+    manager.start(&window, manager.allocate_id(), cmd, (cols, rows), on_data)
 }
 
 /// Without the integration the terminal still works; the app falls back to raw mode.
@@ -199,4 +220,11 @@ pub fn pty_resize(
     lock(&session.master)
         .resize(size(cols, rows))
         .map_err(to_message)
+}
+
+#[tauri::command]
+pub fn pty_kill(manager: State<'_, PtyManager>, id: PtyId) {
+    if let Some(session) = manager.remove(id) {
+        session.kill();
+    }
 }
