@@ -3,10 +3,32 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
+use tauri::State;
+
 const FLAG: &str = "--cwd";
 
-/// The folder this app instance opened in. Managed as Tauri state.
-pub struct LaunchDir(pub PathBuf);
+/// Folders resolved once at startup. Managed as Tauri state.
+pub struct Dirs {
+    /// The folder this app instance opened in.
+    pub launch: PathBuf,
+    pub home: PathBuf,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    launch_dir: String,
+    home: String,
+}
+
+#[tauri::command]
+pub fn app_info(dirs: State<'_, Dirs>) -> AppInfo {
+    AppInfo {
+        launch_dir: dirs.launch.to_string_lossy().into_owned(),
+        home: dirs.home.to_string_lossy().into_owned(),
+    }
+}
 
 /// Finds `--cwd <path>` or `--cwd=<path>` in the program arguments.
 /// The last occurrence wins, like most CLI tools.

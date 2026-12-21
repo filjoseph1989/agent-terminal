@@ -9,8 +9,9 @@ use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_s
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
-use crate::cwd::LaunchDir;
+use crate::cwd::Dirs;
 use crate::ipc::{PTY_EXIT_EVENT, PtyExit, PtyId};
+use crate::shell_integration;
 
 const READ_BUFFER_SIZE: usize = 64 * 1024;
 
@@ -94,7 +95,7 @@ fn size(cols: u16, rows: u16) -> PtySize {
 pub fn pty_spawn(
     window: WebviewWindow,
     manager: State<'_, PtyManager>,
-    launch_dir: State<'_, LaunchDir>,
+    dirs: State<'_, Dirs>,
     cols: u16,
     rows: u16,
     on_data: Channel,
@@ -104,10 +105,11 @@ pub fn pty_spawn(
         .map_err(to_message)?;
 
     let mut cmd = CommandBuilder::new_default_prog();
-    cmd.cwd(&launch_dir.0);
+    cmd.cwd(&dirs.launch);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "AgentTerminal");
+    install_shell_integration(&window, &mut cmd);
 
     let mut child = pair.slave.spawn_command(cmd).map_err(to_message)?;
     // Close our copy of the slave side so the reader sees EOF when the shell exits.
@@ -139,6 +141,18 @@ pub fn pty_spawn(
         .map_err(to_message)?;
 
     Ok(id)
+}
+
+/// Without the integration the terminal still works; the app falls back to raw mode.
+fn install_shell_integration(window: &WebviewWindow, cmd: &mut CommandBuilder) {
+    let result = window
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())
+        .and_then(|dir| shell_integration::apply(cmd, &dir).map_err(|e| e.to_string()));
+    if let Err(err) = result {
+        eprintln!("agent-terminal: shell integration not installed: {err}");
+    }
 }
 
 /// Forwards PTY output to the webview until the process exits or the window goes away.

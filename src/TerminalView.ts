@@ -35,6 +35,18 @@ const theme: ITheme = {
   brightWhite: "#cdd9e5",
 };
 
+export interface TerminalSession {
+  readonly term: Terminal;
+  /** Sends text to the shell as if typed. */
+  send: (data: string) => void;
+}
+
+export interface TerminalHooks {
+  /** Called before the shell starts, so handlers see its very first output. */
+  beforeSpawn: (term: Terminal) => void;
+  onExit: () => void;
+}
+
 /** GPU rendering is much faster; xterm falls back to its DOM renderer if WebGL is unavailable. */
 function loadWebgl(term: Terminal): void {
   try {
@@ -53,7 +65,10 @@ function logError(err: unknown): void {
 }
 
 /** Opens a terminal in `container`, connected to a new login shell. */
-export async function mountTerminal(container: HTMLElement): Promise<void> {
+export async function createTerminal(
+  container: HTMLElement,
+  hooks: TerminalHooks,
+): Promise<TerminalSession> {
   const term = new Terminal({
     fontFamily: '"JetBrains Mono", Menlo, monospace',
     fontSize: 13,
@@ -67,6 +82,7 @@ export async function mountTerminal(container: HTMLElement): Promise<void> {
   term.open(container);
   loadWebgl(term);
   fit.fit();
+  hooks.beforeSpawn(term);
 
   const session: { id?: PtyId; exited: boolean } = { exited: false };
   // Exits that arrive before `ptySpawn` returns, so a shell that dies at once is still reported.
@@ -76,6 +92,7 @@ export async function mountTerminal(container: HTMLElement): Promise<void> {
     session.exited = true;
     const status = exit.code === null ? "" : ` with code ${exit.code}`;
     term.write(`\r\n\x1b[2m[process exited${status}]\x1b[0m\r\n`);
+    hooks.onExit();
   };
 
   await onPtyExit((exit) => {
@@ -90,9 +107,10 @@ export async function mountTerminal(container: HTMLElement): Promise<void> {
   const early = earlyExits.get(id);
   if (early) handleExit(early);
 
-  term.onData((data) => {
+  const send = (data: string): void => {
     if (!session.exited) ptyWrite(id, data).catch(logError);
-  });
+  };
+  term.onData(send);
   term.onResize(({ cols, rows }) => {
     if (!session.exited) ptyResize(id, cols, rows).catch(logError);
   });
@@ -100,5 +118,5 @@ export async function mountTerminal(container: HTMLElement): Promise<void> {
     fit.fit();
   }).observe(container);
 
-  term.focus();
+  return { term, send };
 }
