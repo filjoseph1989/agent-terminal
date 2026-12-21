@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { parseView } from "./builtins";
+import { parseView, runBuiltin, type BuiltinContext } from "./builtins";
 
 describe("parseView", () => {
   it("reads a path and an optional line", () => {
@@ -31,5 +31,41 @@ describe("parseView", () => {
   it("needs a path", () => {
     expect(parseView("")).toBeNull();
     expect(parseView("-f")).toBeNull();
+  });
+});
+
+describe("runBuiltin", () => {
+  const context = () => {
+    const ctx = {
+      clearScreen: vi.fn(),
+      getMode: vi.fn(() => "auto" as const),
+      setMode: vi.fn(),
+      openFile: vi.fn(),
+      closeFile: vi.fn(),
+      listChanges: vi.fn(),
+      restartAgent: vi.fn(),
+      runShell: vi.fn(),
+      notify: vi.fn(),
+    } satisfies BuiltinContext;
+    return ctx;
+  };
+
+  it("opens files read-only with view and editable with edit", () => {
+    const ctx = context();
+    runBuiltin("view a.ts:3", ctx);
+    runBuiltin("edit a.ts", ctx);
+    expect(ctx.openFile.mock.calls).toEqual([
+      [{ path: "a.ts", line: 3, force: false, editable: false }],
+      [{ path: "a.ts", force: false, editable: true }],
+    ]);
+  });
+
+  it("shows the right usage when the path is missing", () => {
+    const ctx = context();
+    runBuiltin("edit", ctx);
+    expect(ctx.notify).toHaveBeenCalledWith(
+      "Usage: edit [-f] <file>[:line]",
+      "error",
+    );
   });
 });

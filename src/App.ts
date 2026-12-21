@@ -9,6 +9,7 @@ import { agentSignal, hookName } from "./agentEvents";
 import { AgentPane } from "./AgentPane";
 import { runBuiltin, type ViewRequest } from "./builtins";
 import { EditorPanel } from "./EditorPanel";
+import { fontSize, initFontSize, nextFontSize, setFontSize } from "./fontSize";
 import { History } from "./history";
 import {
   appInfo,
@@ -16,10 +17,11 @@ import {
   type FileContents,
   gitChangedFiles,
   gitMarkers,
-  isReadError,
+  isFileError,
   onAgentHook,
   onFileChanged,
   readFile,
+  writeFile,
   unwatchFile,
   watchFile,
 } from "./ipc";
@@ -36,6 +38,7 @@ function logError(err: unknown): void {
 }
 
 export async function startApp(root: HTMLElement): Promise<void> {
+  initFontSize();
   const { launchDir, home } = await appInfo();
   let cwd = launchDir;
   let commands = new Set<string>();
@@ -65,10 +68,18 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let previewPath: string | null = null;
   /** Bumped by every preview start or end; async work checks it so only the latest wins. */
   let previewStep = 0;
-  const editor = new EditorPanel(() => {
-    previewPath = null;
-    unwatchFile().catch(logError);
-    if (idle) prompt.focus();
+  const editor = new EditorPanel({
+    onClose: () => {
+      previewPath = null;
+      unwatchFile().catch(logError);
+      if (idle) prompt.focus();
+    },
+    onSave: (path, text, base) => {
+      void saveFile(path, text, base);
+    },
+    onReload: (path) => {
+      void openFile({ path, force: true, editable: true });
+    },
   });
   await onFileChanged((path) => {
     // During a preview a change means Claude applied the edit: show the real file.
@@ -126,15 +137,24 @@ export async function startApp(root: HTMLElement): Promise<void> {
   layout.attachBottom(agent.element, prompt.element);
   layout.attachSide(editor.element);
 
-  // Cmd+J shows or hides the Claude pane (starting it on first use).
+  // App shortcuts, caught before the terminals and editor see them:
+  // Cmd+J shows or hides the Claude pane (starting it on first use); Cmd +/−/0 sets text size.
   window.addEventListener(
     "keydown",
     (event) => {
-      if (!event.metaKey || event.key !== "j") return;
-      event.preventDefault();
-      agent.toggle().catch((err: unknown) => {
-        prompt.notify(`Could not start Claude: ${String(err)}`, "error");
-      });
+      if (!event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "j") {
+        event.preventDefault();
+        agent.toggle().catch((err: unknown) => {
+          prompt.notify(`Could not start Claude: ${String(err)}`, "error");
+        });
+        return;
+      }
+      const size = nextFontSize(fontSize(), event.key);
+      if (size !== null) {
+        event.preventDefault();
+        setFontSize(size);
+      }
     },
     { capture: true },
   );
@@ -237,13 +257,45 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   }
 
-  async function openFile({ path, line, force }: ViewRequest): Promise<void> {
+  async function openFile({
+    path,
+    line,
+    force,
+    editable,
+  }: ViewRequest): Promise<void> {
     try {
       const file = await readFile(cwd, path, force);
-      await editor.open(file, await gitMarkers(file.path), line);
+      // Reload (same file) is the one way to drop unsaved edits without closing.
+      if (editor.isDirty && file.path !== editor.path) {
+        prompt.notify(
+          "The editor has unsaved edits. Save (⌘S) or close (Esc twice) first.",
+          "error",
+        );
+        return;
+      }
+      const markers = await gitMarkers(file.path);
+      await editor.open(file, markers, { line, editable });
       await watchFile(file.path);
     } catch (err) {
-      prompt.notify(isReadError(err) ? err.message : String(err), "error");
+      prompt.notify(isFileError(err) ? err.message : String(err), "error");
+    }
+  }
+
+  async function saveFile(
+    path: string,
+    text: string,
+    base: string | null,
+  ): Promise<void> {
+    try {
+      await writeFile(path, text, base);
+      if (path === editor.path) editor.markSaved(text);
+    } catch (err) {
+      if (isFileError(err) && err.kind === "conflict") editor.showConflict();
+      else
+        prompt.notify(
+          `Not saved: ${isFileError(err) ? err.message : String(err)}`,
+          "error",
+        );
     }
   }
 
@@ -258,21 +310,28 @@ export async function startApp(root: HTMLElement): Promise<void> {
       if (path === editor.path) editor.refresh(file, markers);
     } catch (err) {
       if (path !== editor.path) return;
-      if (isReadError(err) && err.kind === "notFound") editor.markDeleted();
+      if (isFileError(err) && err.kind === "notFound") editor.markDeleted();
       else logError(err);
     }
   }
 
   /** Opens Claude's proposed edit in the editor while Claude waits for permission. */
   async function previewEdit(request: EditRequest): Promise<void> {
+    // Never replace the user's unsaved edits; Claude's prompt still shows the change.
+    if (editor.isDirty) {
+      prompt.notify(
+        "Claude wants to edit a file, but the editor has unsaved edits: no preview.",
+      );
+      return;
+    }
     const step = ++previewStep;
     let current: FileContents;
     try {
       current = await readFile(cwd, request.filePath, true);
     } catch (err) {
-      if (!isReadError(err) || err.kind !== "notFound") {
+      if (!isFileError(err) || err.kind !== "notFound") {
         prompt.notify(
-          `Can't preview Claude's edit: ${isReadError(err) ? err.message : String(err)}`,
+          `Can't preview Claude's edit: ${isFileError(err) ? err.message : String(err)}`,
         );
         return;
       }

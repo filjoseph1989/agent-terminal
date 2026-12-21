@@ -1,7 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for every app window (labels main-1, main-2\u2026)",
+  "description": "Capability for every app window (labels main-1, main-2…)",
   "windows": ["main-*"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "opener:allow-open-url",
+    "opener:allow-default-urls"
+  ]
 }

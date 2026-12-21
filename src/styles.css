@@ -11,8 +11,10 @@
   --red: #f47067;
 
   color-scheme: dark;
+  --font-size: 13px;
+
   font-family: "JetBrains Mono", Menlo, monospace;
-  font-size: 13px;
+  font-size: var(--font-size);
   color: var(--fg);
   background-color: var(--bg);
   -webkit-font-smoothing: antialiased;
@@ -115,6 +117,48 @@ body,
 .editor-note {
   color: var(--yellow);
   font-size: 11px;
+}
+
+.editor-panel.dirty .editor-title::before {
+  content: "● ";
+  color: var(--yellow);
+}
+
+.editor-note.warning {
+  color: var(--red);
+}
+
+.editor-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #3b2a12;
+  border-bottom: 1px solid var(--border);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.editor-banner[hidden] {
+  display: none;
+}
+
+.editor-banner span {
+  flex: 1;
+}
+
+.editor-banner button {
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.editor-banner button:hover {
+  border-color: var(--fg-dim);
 }
 
 .editor-panel.previewing .editor-header {

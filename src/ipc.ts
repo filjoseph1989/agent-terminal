@@ -39,13 +39,19 @@ export interface FileContents {
   plain: boolean;
 }
 
-export interface ReadError {
+export interface FileError {
   kind:
-    "notFound" | "notAFile" | "outsideProject" | "tooLarge" | "binary" | "io";
+    | "notFound"
+    | "notAFile"
+    | "outsideProject"
+    | "tooLarge"
+    | "binary"
+    | "conflict"
+    | "io";
   message: string;
 }
 
-export function isReadError(value: unknown): value is ReadError {
+export function isFileError(value: unknown): value is FileError {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -54,13 +60,25 @@ export function isReadError(value: unknown): value is ReadError {
   );
 }
 
-/** Reads a text file. `path` is relative to `cwd`. Rejects with a {@link ReadError}. */
+/** Reads a text file. `path` is relative to `cwd`. Rejects with a {@link FileError}. */
 export function readFile(
   cwd: string,
   path: string,
   allowOutside: boolean,
 ): Promise<FileContents> {
   return invoke<FileContents>("read_file", { cwd, path, allowOutside });
+}
+
+/**
+ * Saves `text` to `path`, an absolute path from {@link readFile}. With `base`, rejects
+ * with a `conflict` {@link FileError} if the file no longer holds exactly `base`.
+ */
+export function writeFile(
+  path: string,
+  text: string,
+  base: string | null,
+): Promise<void> {
+  return invoke("write_file", { path, text, base });
 }
 
 /** 1-based line numbers of uncommitted changes, compared with `HEAD`. */

@@ -7,6 +7,8 @@ export interface ViewRequest {
   line?: number;
   /** Open even when the file is outside the project folder. */
   force: boolean;
+  /** Open for editing (`edit`) instead of read-only (`view`). */
+  editable?: boolean;
 }
 
 export interface BuiltinContext {
@@ -28,14 +30,7 @@ const MODES: readonly Mode[] = ["auto", "shell", "agent"];
 const isMode = (value: string): value is Mode =>
   (MODES as readonly string[]).includes(value);
 
-/** Built-ins that later phases implement, with the phase that adds them. */
-const COMING: Readonly<Record<string, number>> = {
-  edit: 8,
-};
-
-const VIEW_USAGE = "Usage: view [-f] <file>[:line]";
-
-/** Parses `view` arguments. The path is the rest of the line, so spaces need no escaping. */
+/** Parses `view` and `edit` arguments. The path is the rest of the line, so spaces need no escaping. */
 export function parseView(args: string): ViewRequest | null {
   let rest = args.trim();
   const force = /^-f(\s|$)/.test(rest);
@@ -59,10 +54,11 @@ export function runBuiltin(text: string, ctx: BuiltinContext): void {
     case "clear":
       ctx.clearScreen();
       return;
-    case "view": {
+    case "view":
+    case "edit": {
       const request = parseView(args);
-      if (request) ctx.openFile(request);
-      else ctx.notify(VIEW_USAGE, "error");
+      if (request) ctx.openFile({ ...request, editable: name === "edit" });
+      else ctx.notify(`Usage: ${name} [-f] <file>[:line]`, "error");
       return;
     }
     case "diff":
@@ -83,14 +79,7 @@ export function runBuiltin(text: string, ctx: BuiltinContext): void {
         ctx.notify(`Unknown mode "${args}". Use ${MODES.join(", ")}.`, "error");
       return;
     }
-    default: {
-      const phase = COMING[name];
-      ctx.notify(
-        phase === undefined
-          ? `Unknown built-in "${name}".`
-          : `\`${name}\` arrives in Phase ${phase}.`,
-        phase === undefined ? "error" : "info",
-      );
-    }
+    default:
+      ctx.notify(`Unknown built-in "${name}".`, "error");
   }
 }
