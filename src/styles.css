@@ -183,3 +183,43 @@ body,
   font: inherit;
   caret-color: var(--fg);
 }
+
+.prompt-choice {
+  display: block;
+  padding: 1px 0;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.prompt-choice:hover {
+  color: var(--blue);
+}
+
+/* Git change markers in the editor (see changeMarkers.ts). */
+.cm-change-gutter .cm-gutterElement {
+  padding: 0 4px;
+}
+
+.cm-change-added {
+  color: var(--green);
+}
+
+.cm-change-modified {
+  color: var(--yellow);
+}
+
+.cm-change-deleted {
+  color: var(--red);
+}
+
+.cm-line-added {
+  background-color: #8ddb8c14;
+}
+
+.cm-line-modified {
+  background-color: #e0b85a14;
+}

@@ -13,3 +13,11 @@ pub struct PtyExit {
     /// `None` when the exit status couldn't be read.
     pub code: Option<u32>,
 }
+
+/// Emitted to a window when the file open in its editor panel, or its git state, changes.
+pub const FILE_CHANGED_EVENT: &str = "file-changed";
+
+#[derive(Clone, Serialize)]
+pub struct FileChanged {
+    pub path: String,
+}
