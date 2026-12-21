@@ -25,9 +25,77 @@ body,
   margin: 0;
 }
 
-#app {
+.layout {
+  display: flex;
+}
+
+.layout-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.layout-divider {
+  width: 5px;
+  margin: 0 -2px;
+  z-index: 1;
+  cursor: col-resize;
+  background: linear-gradient(var(--border), var(--border)) center / 1px 100%
+    no-repeat;
+}
+
+.layout-divider[hidden],
+.editor-panel[hidden] {
+  display: none;
+}
+
+.editor-panel {
   display: flex;
   flex-direction: column;
+  width: 50%;
+  min-width: 260px;
+}
+
+.editor-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+.editor-title {
+  overflow: hidden;
+  color: var(--blue);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-note {
+  color: var(--yellow);
+  font-size: 11px;
+}
+
+.editor-close {
+  margin-left: auto;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.editor-close:hover {
+  color: var(--fg);
+}
+
+.editor-host {
+  flex: 1;
+  min-height: 0;
 }
 
 .terminal-pane {

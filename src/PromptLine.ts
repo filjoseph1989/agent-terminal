@@ -10,6 +10,8 @@ export interface PromptLineOptions {
   /** Path completions for an unescaped token. */
   complete: (token: string) => Promise<string[]>;
   onSubmit: (line: string, mode: Mode) => void;
+  /** Escape with nothing else to dismiss, e.g. to close the editor panel. */
+  onEscape: () => void;
 }
 
 const NEXT_MODE: Readonly<Record<Mode, Mode>> = {
@@ -121,7 +123,7 @@ export class PromptLine {
     else if (key === "Tab") void this.completeToken();
     else if (ctrlKey && key === "c") this.clearLine();
     else if (ctrlKey && key === " ") this.setMode(NEXT_MODE[this.mode]);
-    else if (key === "Escape") this.clearHints();
+    else if (key === "Escape") this.escape();
     else return;
     event.preventDefault();
   }
@@ -175,6 +177,11 @@ export class PromptLine {
     const more =
       names.length > MAX_HINTS ? `  … ${names.length - MAX_HINTS} more` : "";
     this.hints.textContent = names.slice(0, MAX_HINTS).join("  ") + more;
+  }
+
+  private escape(): void {
+    if (this.hints.textContent) this.clearHints();
+    else this.options.onEscape();
   }
 
   private clearHints(): void {

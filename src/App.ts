@@ -5,9 +5,11 @@
 //                   prompt, or when the shell has no integration)
 //   idle            shell is at its prompt; the prompt line takes input
 //   running         a command is running; keys go straight to it (vim, less, Ctrl+C…)
-import { runBuiltin } from "./builtins";
+import { runBuiltin, type ViewRequest } from "./builtins";
+import { EditorPanel } from "./EditorPanel";
 import { History } from "./history";
-import { appInfo, completePath } from "./ipc";
+import { appInfo, completePath, isReadError, readFile } from "./ipc";
+import { createLayout } from "./layout";
 import { displayPath } from "./paths";
 import { PromptLine } from "./PromptLine";
 import { route, type Mode } from "./router";
@@ -32,10 +34,18 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onSubmit: (line, mode) => {
       submit(line, mode);
     },
+    onEscape: () => {
+      editor.close();
+    },
+  });
+  const editor = new EditorPanel(() => {
+    if (idle) prompt.focus();
   });
   prompt.setCwd(displayPath(cwd, home));
   prompt.hide();
-  root.append(pane, prompt.element);
+  const layout = createLayout(root);
+  layout.main.append(pane, prompt.element);
+  layout.attachPanel(editor.element);
 
   const session = await createTerminal(pane, {
     beforeSpawn: (term) => {
@@ -106,6 +116,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
           setMode: (next) => {
             prompt.setMode(next);
           },
+          openFile: (request) => {
+            void openFile(request);
+          },
+          closeFile: () => {
+            editor.close();
+          },
           notify: (message, tone) => {
             prompt.notify(message, tone);
           },
@@ -114,6 +130,14 @@ export async function startApp(root: HTMLElement): Promise<void> {
       case "agent":
         prompt.notify(`Claude arrives in Phase 5. You asked: ${target.text}`);
         break;
+    }
+  }
+
+  async function openFile({ path, line, force }: ViewRequest): Promise<void> {
+    try {
+      await editor.open(await readFile(cwd, path, force), line);
+    } catch (err) {
+      prompt.notify(isReadError(err) ? err.message : String(err), "error");
     }
   }
 
