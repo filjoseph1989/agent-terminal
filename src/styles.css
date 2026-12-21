@@ -1,6 +1,14 @@
 :root {
   --bg: #0e1116;
+  --bg-raised: #151a21;
+  --border: #262c36;
   --fg: #d6dae0;
+  --fg-dim: #768390;
+  --blue: #6cb6ff;
+  --green: #8ddb8c;
+  --purple: #dcbdfb;
+  --yellow: #e0b85a;
+  --red: #f47067;
 
   color-scheme: dark;
   font-family: "JetBrains Mono", Menlo, monospace;
@@ -18,6 +26,92 @@ body,
 }
 
 #app {
-  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-pane {
+  flex: 1;
+  min-height: 0;
   padding: 6px 8px;
+}
+
+.prompt {
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+  padding: 6px 10px 8px;
+}
+
+.prompt[hidden] {
+  display: none;
+}
+
+.prompt-notice:empty,
+.prompt-hints:empty {
+  display: none;
+}
+
+.prompt-notice,
+.prompt-hints {
+  padding-bottom: 4px;
+  color: var(--fg-dim);
+  white-space: pre-wrap;
+}
+
+.prompt-notice[data-tone="error"] {
+  color: var(--red);
+}
+
+.prompt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.prompt-cwd {
+  color: var(--blue);
+}
+
+.prompt-status {
+  color: var(--red);
+}
+
+.prompt-status:empty {
+  display: none;
+}
+
+.prompt-badge {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg-dim);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.prompt-badge[data-kind="shell"] {
+  color: var(--green);
+}
+
+.prompt-badge[data-kind="agent"] {
+  color: var(--purple);
+}
+
+.prompt-badge[data-kind="builtin"] {
+  color: var(--yellow);
+}
+
+.prompt-caret {
+  color: var(--fg-dim);
+}
+
+.prompt-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  caret-color: var(--fg);
 }

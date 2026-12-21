@@ -13,6 +13,20 @@ export interface PtyExit {
 
 const PTY_EXIT_EVENT = "pty-exit";
 
+export interface AppInfo {
+  launchDir: string;
+  home: string;
+}
+
+export function appInfo(): Promise<AppInfo> {
+  return invoke<AppInfo>("app_info");
+}
+
+/** File path completions for `partial`, each a full replacement for it. */
+export function completePath(cwd: string, partial: string): Promise<string[]> {
+  return invoke<string[]>("complete_path", { cwd, partial });
+}
+
 /** Starts the user's login shell. Output arrives as raw bytes on `onData`. */
 export function ptySpawn(
   cols: number,

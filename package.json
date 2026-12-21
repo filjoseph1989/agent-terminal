@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "tsc && eslint . && prettier --check . && cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
+    "check": "tsc && eslint . && prettier --check . && vitest run && cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
+    "test": "vitest run"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -28,6 +29,7 @@
     "prettier": "^3.10.3",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",
-    "vite": "^8.4.4"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }

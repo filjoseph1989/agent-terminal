@@ -1,10 +1,12 @@
+mod complete;
 mod cwd;
 mod ipc;
 mod pty;
+mod shell_integration;
 
 use tauri::{Manager, RunEvent, WindowEvent};
 
-use cwd::LaunchDir;
+use cwd::Dirs;
 use pty::PtyManager;
 
 const APP_NAME: &str = "Agent Terminal";
@@ -22,7 +24,7 @@ pub fn run() {
                 .ok_or("main window not found")?;
             window.set_title(&format!("{APP_NAME}: {}", cwd::display(&cwd, &home)))?;
 
-            app.manage(LaunchDir(cwd));
+            app.manage(Dirs { launch: cwd, home });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -31,6 +33,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            cwd::app_info,
+            complete::complete_path,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,

@@ -1,0 +1,27 @@
+// Path helpers for the prompt line.
+
+/** Shortens `home` to `~` for display. */
+export function displayPath(path: string, home: string): string {
+  if (path === home) return "~";
+  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}
+
+/** The last word of `line` (backslash-escaped spaces don't split words) and where it starts. */
+export function lastToken(line: string): { start: number; token: string } {
+  const match = /(?:\\ |[^\s])*$/.exec(line);
+  const token = match?.[0] ?? "";
+  return { start: line.length - token.length, token };
+}
+
+export const unescapeSpaces = (text: string): string =>
+  text.replace(/\\ /g, " ");
+export const escapeSpaces = (text: string): string => text.replace(/ /g, "\\ ");
+
+export function commonPrefix(items: readonly string[]): string {
+  if (items.length === 0) return "";
+  let prefix = items[0] ?? "";
+  for (const item of items) {
+    while (!item.startsWith(prefix)) prefix = prefix.slice(0, -1);
+  }
+  return prefix;
+}
