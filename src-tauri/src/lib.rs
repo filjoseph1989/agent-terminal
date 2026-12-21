@@ -37,6 +37,8 @@ pub fn run() {
                 eprintln!("agent-terminal: could not open a window: {err}");
             }
         }))
+        // Opens http(s), mailto and tel links from the terminal (capabilities/default.json).
+        .plugin(tauri_plugin_opener::init())
         .manage(PtyManager::default())
         .manage(Watchers::default())
         .setup(|app| {
@@ -59,6 +61,7 @@ pub fn run() {
             cwd::app_info,
             complete::complete_path,
             files::read_file,
+            files::write_file,
             git::git_markers,
             git::git_changed_files,
             pty::pty_spawn,

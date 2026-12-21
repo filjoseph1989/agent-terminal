@@ -1,8 +1,11 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 
+import { fontSize, onFontSize } from "./fontSize";
 import {
   onPtyExit,
   ptyKill,
@@ -83,7 +86,7 @@ export async function createTerminal(
   const { spawn = ptySpawn, beforeSpawn, onOutput, onExit } = options;
   const term = new Terminal({
     fontFamily: '"JetBrains Mono", Menlo, monospace',
-    fontSize: 13,
+    fontSize: fontSize(),
     cursorBlink: true,
     macOptionIsMeta: true,
     scrollback: 10_000,
@@ -91,6 +94,12 @@ export async function createTerminal(
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
+  // ⌘-click opens a link, like iTerm and VS Code; a plain click stays a selection click.
+  term.loadAddon(
+    new WebLinksAddon((event, uri) => {
+      if (event.metaKey) openUrl(uri).catch(logError);
+    }),
+  );
   term.open(container);
   loadWebgl(term);
   fit.fit();
@@ -132,6 +141,10 @@ export async function createTerminal(
     if (container.offsetWidth > 0) fit.fit();
   });
   observer.observe(container);
+  const stopFontSize = onFontSize((size) => {
+    term.options.fontSize = size;
+    if (container.offsetWidth > 0) fit.fit();
+  });
 
   return {
     term,
@@ -142,6 +155,7 @@ export async function createTerminal(
     },
     dispose: () => {
       unlisten();
+      stopFontSize();
       observer.disconnect();
       term.dispose();
     },

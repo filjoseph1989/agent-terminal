@@ -1,6 +1,7 @@
-//! Reading files for the editor panel.
+//! Reading and saving files for the editor panel.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -30,24 +31,26 @@ pub struct FileContents {
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub enum ReadErrorKind {
+pub enum FileErrorKind {
     NotFound,
     NotAFile,
     OutsideProject,
     TooLarge,
     Binary,
+    /// The file changed on disk since the editor loaded it.
+    Conflict,
     Io,
 }
 
 #[derive(Debug, Serialize)]
-pub struct ReadError {
-    kind: ReadErrorKind,
+pub struct FileError {
+    kind: FileErrorKind,
     /// Ready to show to the user.
     message: String,
 }
 
-impl ReadError {
-    fn new(kind: ReadErrorKind, message: impl Into<String>) -> Self {
+impl FileError {
+    fn new(kind: FileErrorKind, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
@@ -70,31 +73,31 @@ fn read(
     root: &Path,
     home: &Path,
     allow_outside: bool,
-) -> Result<FileContents, ReadError> {
+) -> Result<FileContents, FileError> {
     let shown = |path: &Path| cwd::display(path, home);
     let requested = resolve(input, cwd, home);
 
     let path = requested.canonicalize().map_err(|_| {
-        ReadError::new(
-            ReadErrorKind::NotFound,
+        FileError::new(
+            FileErrorKind::NotFound,
             format!("{}: no such file", shown(&requested)),
         )
     })?;
     let meta = fs::metadata(&path)
-        .map_err(|e| ReadError::new(ReadErrorKind::Io, format!("{}: {e}", shown(&path))))?;
+        .map_err(|e| FileError::new(FileErrorKind::Io, format!("{}: {e}", shown(&path))))?;
     if !meta.is_file() {
-        return Err(ReadError::new(
-            ReadErrorKind::NotAFile,
+        return Err(FileError::new(
+            FileErrorKind::NotAFile,
             format!("{}: not a file", shown(&path)),
         ));
     }
 
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     if !allow_outside && !path.starts_with(&root) {
-        return Err(ReadError::new(
-            ReadErrorKind::OutsideProject,
+        return Err(FileError::new(
+            FileErrorKind::OutsideProject,
             format!(
-                "{} is outside {}. Use `view -f {input}` to open it anyway.",
+                "{} is outside {}. Add `-f` to open it anyway.",
                 shown(&path),
                 shown(&root)
             ),
@@ -102,8 +105,8 @@ fn read(
     }
 
     if meta.len() > MAX_BYTES {
-        return Err(ReadError::new(
-            ReadErrorKind::TooLarge,
+        return Err(FileError::new(
+            FileErrorKind::TooLarge,
             format!(
                 "{}: {} MB is over the {} MB limit",
                 shown(&path),
@@ -114,10 +117,10 @@ fn read(
     }
 
     let bytes = fs::read(&path)
-        .map_err(|e| ReadError::new(ReadErrorKind::Io, format!("{}: {e}", shown(&path))))?;
+        .map_err(|e| FileError::new(FileErrorKind::Io, format!("{}: {e}", shown(&path))))?;
     if bytes.iter().take(BINARY_SNIFF_BYTES).any(|&b| b == 0) {
-        return Err(ReadError::new(
-            ReadErrorKind::Binary,
+        return Err(FileError::new(
+            FileErrorKind::Binary,
             format!("{}: binary file", shown(&path)),
         ));
     }
@@ -130,6 +133,78 @@ fn read(
     })
 }
 
+/// Saves `text` to `path` (an absolute path the editor loaded). When `base` is given and
+/// the file on disk no longer matches it, nothing is written and the error is `Conflict`.
+fn write(path: &Path, text: &str, base: Option<&str>, home: &Path) -> Result<(), FileError> {
+    let shown = cwd::display(path, home);
+    let io = |e: std::io::Error| FileError::new(FileErrorKind::Io, format!("{shown}: {e}"));
+
+    let meta = fs::metadata(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => {
+            FileError::new(FileErrorKind::NotFound, format!("{shown}: deleted on disk"))
+        }
+        _ => io(e),
+    })?;
+    if !meta.is_file() {
+        return Err(FileError::new(
+            FileErrorKind::NotAFile,
+            format!("{shown}: not a file"),
+        ));
+    }
+    let current = fs::read(path).map_err(io)?;
+    // The editor shows invalid UTF-8 as U+FFFD; saving would silently corrupt those bytes.
+    let Ok(current) = std::str::from_utf8(&current) else {
+        return Err(FileError::new(
+            FileErrorKind::Io,
+            format!("{shown}: not UTF-8 text, so it can't be saved safely"),
+        ));
+    };
+    if base.is_some_and(|base| base != current) {
+        return Err(FileError::new(
+            FileErrorKind::Conflict,
+            format!("{shown} changed on disk"),
+        ));
+    }
+
+    // Write a temporary file next to it, then rename over it: a crash or full disk
+    // never leaves a half-written file. Keeps the original permissions.
+    let dir = path
+        .parent()
+        .ok_or_else(|| io(std::io::ErrorKind::InvalidInput.into()))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temp = dir.join(format!(".{name}.agent-terminal-{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut file = File::create(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.set_permissions(meta.permissions())?;
+        file.sync_all()?;
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result.map_err(io)
+}
+
+/// Saves a file from the editor panel. `path` is the absolute path `read_file` returned
+/// (symlinks resolved, so the link's target is what gets written).
+#[tauri::command]
+pub async fn write_file(
+    path: String,
+    text: String,
+    base: Option<String>,
+    dirs: State<'_, Dirs>,
+) -> Result<(), FileError> {
+    let path = Path::new(&path);
+    if !path.is_absolute() {
+        return Err(FileError::new(
+            FileErrorKind::Io,
+            format!("{}: not an absolute path", path.display()),
+        ));
+    }
+    write(path, &text, base.as_deref(), &dirs.home)
+}
+
 /// Reads a text file for the editor panel. `path` is relative to the shell's `cwd`.
 /// Async so a slow disk can't freeze the UI.
 #[tauri::command]
@@ -139,7 +214,7 @@ pub async fn read_file(
     allow_outside: bool,
     window: WebviewWindow,
     dirs: State<'_, Dirs>,
-) -> Result<FileContents, ReadError> {
+) -> Result<FileContents, FileError> {
     let root = dirs.launch(window.label());
     read(&path, Path::new(&cwd), &root, &dirs.home, allow_outside)
 }
@@ -164,7 +239,7 @@ mod tests {
         (base, project)
     }
 
-    fn kind(result: Result<FileContents, ReadError>) -> ReadErrorKind {
+    fn kind(result: Result<FileContents, FileError>) -> FileErrorKind {
         result.unwrap_err().kind
     }
 
@@ -188,15 +263,15 @@ mod tests {
         let (home, project) = fixture("refuse");
         assert_eq!(
             kind(read("nope.txt", &project, &project, &home, false)),
-            ReadErrorKind::NotFound
+            FileErrorKind::NotFound
         );
         assert_eq!(
             kind(read(".", &project, &project, &home, false)),
-            ReadErrorKind::NotAFile
+            FileErrorKind::NotAFile
         );
         assert_eq!(
             kind(read("data.bin", &project, &project, &home, false)),
-            ReadErrorKind::Binary
+            FileErrorKind::Binary
         );
     }
 
@@ -205,8 +280,54 @@ mod tests {
         let (home, project) = fixture("outside");
         assert_eq!(
             kind(read("../outside.txt", &project, &project, &home, false)),
-            ReadErrorKind::OutsideProject
+            FileErrorKind::OutsideProject
         );
         assert!(read("../outside.txt", &project, &project, &home, true).is_ok());
+    }
+
+    #[test]
+    fn writes_keeping_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let (home, project) = fixture("write");
+        let file = project.join("notes.md");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        let base = fs::read_to_string(&file).unwrap();
+        write(&file, "saved", Some(&base), &home).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "saved");
+        let mode = fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+        let leftovers = fs::read_dir(&project)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(".tmp")
+            })
+            .count();
+        assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn refuses_to_overwrite_changes_on_disk() {
+        let (home, project) = fixture("conflict");
+        let file = project.join("notes.md");
+        let err = write(&file, "mine", Some("what I loaded"), &home).unwrap_err();
+        assert_eq!(err.kind, FileErrorKind::Conflict);
+        assert_ne!(fs::read_to_string(&file).unwrap(), "mine");
+        // Without a base ("keep mine"), it overwrites.
+        write(&file, "mine", None, &home).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
+    }
+
+    #[test]
+    fn refuses_files_that_are_not_utf8() {
+        let (home, project) = fixture("latin1");
+        let file = project.join("latin1.txt");
+        fs::write(&file, [b'c', b'a', b'f', 0xe9]).unwrap();
+        let err = write(&file, "x", None, &home).unwrap_err();
+        assert_eq!(err.kind, FileErrorKind::Io);
+        assert_eq!(fs::read(&file).unwrap(), [b'c', b'a', b'f', 0xe9]);
     }
 }
