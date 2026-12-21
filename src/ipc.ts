@@ -27,6 +27,40 @@ export function completePath(cwd: string, partial: string): Promise<string[]> {
   return invoke<string[]>("complete_path", { cwd, partial });
 }
 
+export interface FileContents {
+  /** Absolute path, symlinks resolved. */
+  path: string;
+  /** Path for display, with home shortened to `~`. */
+  display: string;
+  text: string;
+  /** True when the file is too big for syntax highlighting. */
+  plain: boolean;
+}
+
+export interface ReadError {
+  kind:
+    "notFound" | "notAFile" | "outsideProject" | "tooLarge" | "binary" | "io";
+  message: string;
+}
+
+export function isReadError(value: unknown): value is ReadError {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "kind" in value &&
+    "message" in value
+  );
+}
+
+/** Reads a text file. `path` is relative to `cwd`. Rejects with a {@link ReadError}. */
+export function readFile(
+  cwd: string,
+  path: string,
+  allowOutside: boolean,
+): Promise<FileContents> {
+  return invoke<FileContents>("read_file", { cwd, path, allowOutside });
+}
+
 /** Starts the user's login shell. Output arrives as raw bytes on `onData`. */
 export function ptySpawn(
   cols: number,

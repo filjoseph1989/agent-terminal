@@ -1,5 +1,6 @@
 mod complete;
 mod cwd;
+mod files;
 mod ipc;
 mod pty;
 mod shell_integration;
@@ -35,6 +36,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             cwd::app_info,
             complete::complete_path,
+            files::read_file,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,

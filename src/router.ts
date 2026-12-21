@@ -22,6 +22,7 @@ export const BUILTINS: ReadonlySet<string> = new Set([
   "mode",
   "clear",
   "clear-agent",
+  "close",
 ]);
 
 const AGENT_PREFIX = /^(\?|@claude\b)\s*/;
