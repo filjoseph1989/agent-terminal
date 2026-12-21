@@ -117,6 +117,14 @@ body,
   font-size: 11px;
 }
 
+.editor-panel.previewing .editor-header {
+  border-bottom-color: var(--purple);
+}
+
+.editor-panel.previewing .editor-note {
+  color: var(--purple);
+}
+
 .editor-close {
   margin-left: auto;
   padding: 0 4px;
