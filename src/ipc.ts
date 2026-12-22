@@ -85,6 +85,7 @@ export interface DirEntry {
   name: string;
   /** Absolute path through the folder as typed (symlinks kept). */
   path: string;
+  /** What the entry is after following a symlink: decides what a click does. */
   kind: "dir" | "file" | "executable" | "other";
   symlink: boolean;
 }
@@ -100,12 +101,8 @@ export interface Listing {
 }
 
 /** Lists each target (relative to `cwd`; the current folder when empty). */
-export function listDir(
-  cwd: string,
-  targets: string[],
-  all: boolean,
-): Promise<Listing[]> {
-  return invoke<Listing[]>("list_dir", { cwd, targets, all });
+export function listDir(cwd: string, targets: string[]): Promise<Listing[]> {
+  return invoke<Listing[]>("list_dir", { cwd, targets });
 }
 
 /** 1-based line numbers of uncommitted changes, compared with `HEAD`. */

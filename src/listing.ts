@@ -1,16 +1,14 @@
-// The app's own `ls`: parses the command and lays out a clean, column-based list of
-// names. Drawing it into the terminal and making it clickable is in fileList.ts.
+// The app's own `ls`: every entry (hidden ones included), one clean name per line.
+// Parses the command and orders the names; drawing them clickable is in fileList.ts.
 import type { DirEntry } from "./ipc";
 import { unescapeSpaces } from "./paths";
 
 export interface LsRequest {
   /** Folders or files to list; empty means the current folder. */
   targets: string[];
-  /** Include hidden (dot) entries: `-a` / `-A`. */
-  all: boolean;
 }
 
-/** Flags that only change the format (which we replace) or add hidden files. */
+/** Flags that only change the format or add hidden files, both covered by our list. */
 const ALLOWED_FLAGS = /^-[aAlh1GF]+$/;
 /** Anything that needs the real shell: pipes, redirects, globs, quotes, variables… */
 const SHELL_SYNTAX = /[|&;<>()$`*?[\]{}!"'\\]/;
@@ -25,7 +23,7 @@ export function parseLs(args: string): LsRequest | null {
     .trim()
     .split(/(?<!\\)\s+/)
     .filter(Boolean);
-  const request: LsRequest = { targets: [], all: false };
+  const request: LsRequest = { targets: [] };
   let flagsDone = false;
   for (const word of words) {
     if (SHELL_SYNTAX.test(word.replace(/\\ /g, ""))) return null;
@@ -33,7 +31,6 @@ export function parseLs(args: string): LsRequest | null {
       flagsDone = true;
     } else if (!flagsDone && word.startsWith("-") && word !== "-") {
       if (!ALLOWED_FLAGS.test(word)) return null;
-      if (/[aA]/.test(word)) request.all = true;
     } else {
       request.targets.push(unescapeSpaces(word));
     }
@@ -47,25 +44,21 @@ export function safeName(name: string): string {
   return name.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");
 }
 
-/** How an entry is shown: its safe name, plus `/` for folders. */
+/** How an entry's name is shown: safe, with `/` after folders. */
 export function label(entry: DirEntry): string {
   return safeName(entry.name) + (entry.kind === "dir" ? "/" : "");
 }
 
-/** Sorted like Finder: case-insensitive, with numbers in numeric order. */
+/** `..` first, then like Finder: case-insensitive, numbers in numeric order. */
 export function sortEntries(entries: readonly DirEntry[]): DirEntry[] {
   const collator = new Intl.Collator(undefined, {
     numeric: true,
     sensitivity: "base",
   });
-  return [...entries].sort((a, b) => collator.compare(a.name, b.name));
-}
-
-export interface Cell {
-  entry: DirEntry;
-  text: string;
-  /** 0-based terminal column where the name starts. */
-  column: number;
+  const rank = (name: string): number => (name === ".." ? 0 : 1);
+  return [...entries].sort(
+    (a, b) => rank(a.name) - rank(b.name) || collator.compare(a.name, b.name),
+  );
 }
 
 /** Terminal cells `text` takes: wide (CJK, emoji) characters take two. */
@@ -86,29 +79,4 @@ export function cellWidth(text: string): number {
     width += wide ? 2 : 1;
   }
   return width;
-}
-
-const GAP = 2;
-
-/**
- * Arranges entries in columns that fit `width` terminal cells, filled top to bottom
- * like `ls`. Returns one array of cells per row.
- */
-export function layout(entries: readonly DirEntry[], width: number): Cell[][] {
-  if (entries.length === 0) return [];
-  const labels = entries.map((entry) => ({ entry, text: label(entry) }));
-  const columnWidth = Math.max(...labels.map((l) => cellWidth(l.text))) + GAP;
-  const maxColumns = Math.max(1, Math.floor((width + GAP) / columnWidth));
-  const rows = Math.ceil(labels.length / maxColumns);
-  // Fewest columns that still need only `rows` rows, so the last column isn't nearly empty.
-  const columns = Math.ceil(labels.length / rows);
-
-  const grid: Cell[][] = Array.from({ length: rows }, () => []);
-  for (let column = 0; column < columns; column += 1) {
-    for (let row = 0; row < rows; row += 1) {
-      const item = labels[column * rows + row];
-      if (item) grid[row]?.push({ ...item, column: column * columnWidth });
-    }
-  }
-  return grid;
 }

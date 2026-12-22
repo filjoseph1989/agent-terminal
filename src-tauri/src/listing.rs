@@ -1,8 +1,8 @@
-//! Folder listings for the app's own `ls`: names and kinds only, so the webview can draw
-//! a clean, clickable list.
+//! Folder listings for the app's own `ls`: every entry's name and kind (hidden ones and
+//! `..` included), so the webview can draw a clean, clickable list, one name per line.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
@@ -31,7 +31,7 @@ pub struct Entry {
     name: String,
     /// Absolute path, through the folder as typed (symlinks kept), so `cd` lands there.
     path: String,
-    /// What the entry is, after following a symlink.
+    /// What the entry is, after following a symlink: decides what a click does.
     kind: EntryKind,
     symlink: bool,
 }
@@ -64,32 +64,29 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-fn kind_of(path: &Path) -> (EntryKind, bool) {
-    let symlink = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
-    let kind = match fs::metadata(path) {
+fn kind_of(path: &Path) -> EntryKind {
+    match fs::metadata(path) {
         Ok(meta) if meta.is_dir() => EntryKind::Dir,
-        Ok(meta) if meta.is_file() && meta.permissions().mode() & 0o111 != 0 => {
-            EntryKind::Executable
-        }
+        Ok(meta) if meta.is_file() && meta.mode() & 0o111 != 0 => EntryKind::Executable,
         Ok(meta) if meta.is_file() => EntryKind::File,
         _ => EntryKind::Other,
-    };
-    (kind, symlink)
-}
-
-fn entry(name: String, path: &Path) -> Entry {
-    let (kind, symlink) = kind_of(path);
-    Entry {
-        name,
-        path: path.to_string_lossy().into_owned(),
-        kind,
-        symlink,
     }
 }
 
-/// Lists `target` (relative to `cwd`, `~` expanded). Hidden entries only with `all`.
-/// A file target lists just that file, like `ls file`.
-fn list(target: &str, cwd: &Path, home: &Path, all: bool) -> Listing {
+/// Describes `path`, or `None` if it vanished meanwhile.
+fn entry(name: String, path: &Path) -> Option<Entry> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    Some(Entry {
+        name,
+        path: path.to_string_lossy().into_owned(),
+        kind: kind_of(path),
+        symlink: meta.file_type().is_symlink(),
+    })
+}
+
+/// Lists `target` (relative to `cwd`, `~` expanded): `..` first, then every entry,
+/// hidden ones included. A file target lists just that file, like `ls file`.
+fn list(target: &str, cwd: &Path, home: &Path) -> Listing {
     let path = normalize(&resolve(target, cwd, home));
     let mut listing = Listing {
         target: target.to_string(),
@@ -101,20 +98,22 @@ fn list(target: &str, cwd: &Path, home: &Path, all: bool) -> Listing {
 
     match fs::metadata(&path) {
         Err(_) => listing.error = Some(format!("{}: no such file or folder", shown())),
-        Ok(meta) if !meta.is_dir() => listing.entries.push(entry(target.to_string(), &path)),
+        Ok(meta) if !meta.is_dir() => {
+            listing.entries.extend(entry(target.to_string(), &path));
+        }
         Ok(_) => match fs::read_dir(&path) {
             Err(err) => listing.error = Some(format!("{}: {err}", shown())),
             Ok(read) => {
+                // `..` to go up a folder; `.` is left out, clicking it would do nothing.
+                let parent = normalize(&path.join(".."));
+                listing.entries.extend(entry("..".into(), &parent));
                 for item in read.flatten() {
-                    let name = item.file_name().to_string_lossy().into_owned();
-                    if !all && name.starts_with('.') {
-                        continue;
-                    }
                     if listing.entries.len() == MAX_ENTRIES {
                         listing.omitted += 1;
                         continue;
                     }
-                    listing.entries.push(entry(name, &item.path()));
+                    let name = item.file_name().to_string_lossy().into_owned();
+                    listing.entries.extend(entry(name, &item.path()));
                 }
             }
         },
@@ -127,7 +126,6 @@ fn list(target: &str, cwd: &Path, home: &Path, all: bool) -> Listing {
 pub async fn list_dir(
     cwd: String,
     targets: Vec<String>,
-    all: bool,
     dirs: State<'_, Dirs>,
 ) -> Result<Vec<Listing>, ()> {
     let targets = if targets.is_empty() {
@@ -138,16 +136,16 @@ pub async fn list_dir(
     let cwd = Path::new(&cwd);
     Ok(targets
         .iter()
-        .map(|target| list(target, cwd, &dirs.home, all))
+        .map(|target| list(target, cwd, &dirs.home))
         .collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{PermissionsExt, symlink};
 
-    fn fixture(name: &str) -> std::path::PathBuf {
+    fn fixture(name: &str) -> PathBuf {
         let base = std::env::temp_dir()
             .canonicalize()
             .unwrap()
@@ -162,34 +160,29 @@ mod tests {
         base
     }
 
-    fn kinds(listing: &Listing) -> Vec<(&str, EntryKind, bool)> {
-        let mut out: Vec<_> = listing
-            .entries
-            .iter()
-            .map(|e| (e.name.as_str(), e.kind, e.symlink))
-            .collect();
-        out.sort_by_key(|e| e.0);
-        out
+    fn find<'a>(listing: &'a Listing, name: &str) -> &'a Entry {
+        listing.entries.iter().find(|e| e.name == name).unwrap()
     }
 
     #[test]
-    fn lists_kinds_and_hides_dotfiles() {
-        let base = fixture("kinds");
-        let listing = list(".", &base, &base, false);
+    fn lists_every_entry_with_its_kind() {
+        let base = fixture("details");
+        let listing = list(".", &base, &base);
         assert_eq!(listing.error, None);
-        assert_eq!(
-            kinds(&listing),
-            vec![
-                ("README.md", EntryKind::File, false),
-                ("link", EntryKind::Dir, true),
-                ("run.sh", EntryKind::Executable, false),
-                ("src", EntryKind::Dir, false),
-            ]
-        );
-        let all = list(".", &base, &base, true);
-        assert!(all.entries.iter().any(|e| e.name == ".env"));
-        let link = listing.entries.iter().find(|e| e.name == "link").unwrap();
+        let mut all: Vec<_> = listing.entries.iter().map(|e| e.name.as_str()).collect();
+        all.sort_unstable();
+        assert_eq!(all, ["..", ".env", "README.md", "link", "run.sh", "src"]);
+
+        assert_eq!(find(&listing, "README.md").kind, EntryKind::File);
+        assert_eq!(find(&listing, "run.sh").kind, EntryKind::Executable);
+
+        let link = find(&listing, "link");
+        assert_eq!((link.kind, link.symlink), (EntryKind::Dir, true));
         assert_eq!(link.path, base.join("link").to_string_lossy());
+
+        let up = find(&listing, "..");
+        assert_eq!(up.kind, EntryKind::Dir);
+        assert_eq!(up.path, base.parent().unwrap().to_string_lossy());
     }
 
     #[test]
@@ -201,9 +194,10 @@ mod tests {
     #[test]
     fn lists_a_file_or_reports_a_missing_target() {
         let base = fixture("targets");
-        let file = list("README.md", &base, &base, false);
-        assert_eq!(kinds(&file), vec![("README.md", EntryKind::File, false)]);
-        let missing = list("nope", &base, &base, false);
+        let file = list("README.md", &base, &base);
+        assert_eq!(file.entries.len(), 1);
+        assert_eq!(file.entries[0].name, "README.md");
+        let missing = list("nope", &base, &base);
         assert!(missing.error.unwrap().contains("no such file"));
     }
 }
