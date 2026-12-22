@@ -59,3 +59,15 @@ describe("route", () => {
     expect(at("   ")).toBeNull();
   });
 });
+
+describe("ls", () => {
+  const ctx = { mode: "auto" as const, isShellCommand: () => true };
+  it("uses the app's list for plain listings and the real ls otherwise", () => {
+    expect(route("ls -la", ctx)?.kind).toBe("builtin");
+    expect(route("ls src", ctx)?.kind).toBe("builtin");
+    expect(route("ls -t", ctx)?.kind).toBe("shell");
+    expect(route("ls | wc -l", ctx)?.kind).toBe("shell");
+    expect(route("lsof -i", ctx)?.kind).toBe("shell");
+    expect(route("!ls -la", ctx)?.kind).toBe("shell");
+  });
+});

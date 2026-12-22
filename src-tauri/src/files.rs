@@ -59,7 +59,7 @@ impl FileError {
 }
 
 /// Resolves what the user typed against the shell's current folder, expanding `~`.
-fn resolve(input: &str, cwd: &Path, home: &Path) -> PathBuf {
+pub(crate) fn resolve(input: &str, cwd: &Path, home: &Path) -> PathBuf {
     match input.strip_prefix('~') {
         Some("") => home.to_path_buf(),
         Some(rest) if rest.starts_with('/') => home.join(&rest[1..]),

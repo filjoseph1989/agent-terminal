@@ -5,6 +5,7 @@ import {
   displayPath,
   escapeSpaces,
   lastToken,
+  shellQuote,
   unescapeSpaces,
 } from "./paths";
 
@@ -34,5 +35,14 @@ describe("escaping and common prefix", () => {
     expect(commonPrefix(["alpha", "alpine"])).toBe("alp");
     expect(commonPrefix(["x"])).toBe("x");
     expect(commonPrefix([])).toBe("");
+  });
+});
+
+describe("shellQuote", () => {
+  it("leaves safe paths alone and quotes the rest", () => {
+    expect(shellQuote("src/main.ts")).toBe("src/main.ts");
+    expect(shellQuote("My Folder")).toBe("'My Folder'");
+    expect(shellQuote("it's")).toBe("'it'\\''s'");
+    expect(shellQuote("$(rm -rf ~)")).toBe("'$(rm -rf ~)'");
   });
 });

@@ -42,6 +42,7 @@ describe("runBuiltin", () => {
       setMode: vi.fn(),
       openFile: vi.fn(),
       closeFile: vi.fn(),
+      listFiles: vi.fn(),
       listChanges: vi.fn(),
       restartAgent: vi.fn(),
       runShell: vi.fn(),

@@ -1,4 +1,5 @@
 // Decides where a prompt-line entry goes. Rules are in PLAN.md §3.2.
+import { parseLs } from "./listing";
 
 export type Mode = "auto" | "shell" | "agent";
 export type RouteKind = "shell" | "builtin" | "agent";
@@ -46,6 +47,9 @@ export function route(input: string, ctx: RouterContext): Route | null {
 
   const word = firstWord(text);
   if (BUILTINS.has(word)) return { kind: "builtin", text };
+  // The app's clean `ls`, unless the line needs the real one (pipes, globs, -t…).
+  if (word === "ls" && parseLs(text.slice(word.length)))
+    return { kind: "builtin", text };
 
   if (ctx.mode !== "auto") return { kind: ctx.mode, text };
 
