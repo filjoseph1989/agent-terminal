@@ -1,8 +1,8 @@
-// Draws the app's `ls` output into the terminal and makes each name clickable.
+// Draws the app's `ls` output into the terminal, one name per line, each clickable.
 import type { IMarker, Terminal } from "@xterm/xterm";
 
 import type { DirEntry, Listing } from "./ipc";
-import { cellWidth, layout, safeName, sortEntries, type Cell } from "./listing";
+import { cellWidth, label, safeName, sortEntries } from "./listing";
 
 const RESET = "\x1b[0m";
 const DIM = "\x1b[2m";
@@ -18,14 +18,16 @@ function color(entry: DirEntry): string {
   return "";
 }
 
-interface Row {
+interface ClickableRow {
   /** Follows the row as the terminal scrolls; disposed when it leaves the scrollback. */
   marker: IMarker;
-  cells: Cell[];
+  entry: DirEntry;
+  /** The name's width in cells; it starts at the first column. */
+  width: number;
 }
 
 export class FileList {
-  private rows: Row[] = [];
+  private rows: ClickableRow[] = [];
 
   constructor(
     private readonly term: Terminal,
@@ -40,19 +42,19 @@ export class FileList {
           callback(undefined);
           return;
         }
-        callback(
-          row.cells.map((cell) => ({
+        callback([
+          {
             range: {
-              start: { x: cell.column + 1, y },
-              end: { x: cell.column + cellWidth(cell.text), y },
+              start: { x: 1, y },
+              end: { x: row.width, y },
             },
-            text: cell.entry.path,
+            text: row.entry.path,
             decorations: { pointerCursor: true, underline: true },
             activate: () => {
-              this.onOpen(cell.entry);
+              this.onOpen(row.entry);
             },
-          })),
-        );
+          },
+        ]);
       },
     });
   }
@@ -74,15 +76,12 @@ export class FileList {
         this.line(`${RED}ls: ${safeName(listing.error)}${RESET}`);
         return;
       }
-      if (listing.entries.length === 0) {
-        this.line(`${DIM}(empty folder)${RESET}`);
-        return;
-      }
-      for (const cells of layout(
-        sortEntries(listing.entries),
-        this.term.cols,
-      )) {
-        this.row(cells);
+      for (const entry of sortEntries(listing.entries)) {
+        const name = label(entry);
+        this.clickable(`${color(entry)}${name}${RESET}`, {
+          entry,
+          width: cellWidth(name),
+        });
       }
       if (listing.omitted > 0) {
         this.line(`${DIM}… ${listing.omitted} more not shown${RESET}`);
@@ -95,18 +94,10 @@ export class FileList {
     this.term.write(`${text}\r\n`);
   }
 
-  private row(cells: Cell[]): void {
-    let text = "";
-    let at = 0;
-    for (const cell of cells) {
-      text +=
-        " ".repeat(cell.column - at) + color(cell.entry) + cell.text + RESET;
-      at = cell.column + cellWidth(cell.text);
-    }
+  private clickable(text: string, row: Omit<ClickableRow, "marker">): void {
     // The marker goes on the row once it's written, before the line break moves the cursor.
     this.term.write(text, () => {
-      const marker = this.term.registerMarker(0);
-      this.rows.push({ marker, cells });
+      this.rows.push({ ...row, marker: this.term.registerMarker(0) });
     });
     this.term.write("\r\n");
   }

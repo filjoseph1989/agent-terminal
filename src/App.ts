@@ -52,8 +52,6 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let idle = false;
   /** Set by a folder click: list the folder once `cd` has finished. */
   let listAfterCd = false;
-  /** Whether the last `ls` showed hidden entries; folder clicks keep that choice. */
-  let showHidden = false;
   let lastOutputAt = 0;
 
   const pane = document.createElement("div");
@@ -180,7 +178,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
           if (listAfterCd) {
             listAfterCd = false;
             whenQuiet(() => {
-              void listFiles({ targets: [], all: showHidden }, "ls");
+              void listFiles({ targets: [] }, "ls", { clear: true });
             });
           }
         },
@@ -285,13 +283,20 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   }
 
-  /** Shows the app's clean `ls` for `request` in the terminal. */
-  async function listFiles(request: LsRequest, command: string): Promise<void> {
+  /**
+   * Shows the app's clean `ls` for `request` in the terminal. With `clear` (after a
+   * folder click) the screen is cleared first, like `clear`, so only the new list shows.
+   */
+  async function listFiles(
+    request: LsRequest,
+    command: string,
+    { clear = false }: { clear?: boolean } = {},
+  ): Promise<void> {
     try {
-      const listings = await listDir(cwd, request.targets, request.all);
+      const listings = await listDir(cwd, request.targets);
       // A command may have started meanwhile; never write into its output.
       if (!idle) return;
-      showHidden = request.all;
+      if (clear) term.clear();
       fileList.show(command, listings);
     } catch (err) {
       prompt.notify(`ls: ${String(err)}`, "error");
@@ -306,7 +311,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
     if (entry.kind === "dir") {
       const inCwd = entry.path.startsWith(`${cwd}/`);
-      const target = inCwd ? entry.path.slice(cwd.length + 1) : entry.path;
+      const target =
+        entry.name === "." || entry.name === ".."
+          ? entry.name
+          : inCwd
+            ? entry.path.slice(cwd.length + 1)
+            : entry.path;
       listAfterCd = true;
       session.send(`cd ${shellQuote(target)}\r`);
     } else if (entry.kind === "other") {
