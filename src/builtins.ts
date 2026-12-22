@@ -1,4 +1,5 @@
 // Commands the app handles itself instead of the shell.
+import { parseLs, type LsRequest } from "./listing";
 import type { Mode } from "./router";
 
 export interface ViewRequest {
@@ -17,6 +18,8 @@ export interface BuiltinContext {
   setMode: (mode: Mode) => void;
   openFile: (request: ViewRequest) => void;
   closeFile: () => void;
+  /** Shows the app's clickable list; `command` is the line as typed. */
+  listFiles: (request: LsRequest, command: string) => void;
   /** Lists uncommitted files to pick from. */
   listChanges: () => void;
   /** Ends the Claude session and starts a fresh one. */
@@ -66,6 +69,12 @@ export function runBuiltin(text: string, ctx: BuiltinContext): void {
       if (args) ctx.runShell(trimmed);
       else ctx.listChanges();
       return;
+    case "ls": {
+      const request = parseLs(args);
+      if (request) ctx.listFiles(request, trimmed);
+      else ctx.runShell(trimmed);
+      return;
+    }
     case "clear-agent":
       ctx.restartAgent();
       return;

@@ -9,6 +9,8 @@ import { agentSignal, hookName } from "./agentEvents";
 import { AgentPane } from "./AgentPane";
 import { runBuiltin, type ViewRequest } from "./builtins";
 import { EditorPanel } from "./EditorPanel";
+import { FileList } from "./fileList";
+import type { LsRequest } from "./listing";
 import { fontSize, initFontSize, nextFontSize, setFontSize } from "./fontSize";
 import { History } from "./history";
 import {
@@ -18,6 +20,8 @@ import {
   gitChangedFiles,
   gitMarkers,
   isFileError,
+  listDir,
+  type DirEntry,
   onAgentHook,
   onFileChanged,
   readFile,
@@ -26,12 +30,15 @@ import {
   watchFile,
 } from "./ipc";
 import { createLayout } from "./layout";
-import { displayPath } from "./paths";
+import { displayPath, shellQuote } from "./paths";
 import { editRequest, propose, type EditRequest } from "./proposedEdit";
 import { PromptLine, type AgentStatus } from "./PromptLine";
 import { route, type Mode } from "./router";
 import { attachShellIntegration } from "./shellIntegration";
 import { createTerminal } from "./TerminalView";
+
+/** How long the terminal must be quiet before the app draws into it. */
+const QUIET_MS = 40;
 
 function logError(err: unknown): void {
   console.error(err);
@@ -43,6 +50,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let cwd = launchDir;
   let commands = new Set<string>();
   let idle = false;
+  /** Set by a folder click: list the folder once `cd` has finished. */
+  let listAfterCd = false;
+  /** Whether the last `ls` showed hidden entries; folder clicks keep that choice. */
+  let showHidden = false;
+  let lastOutputAt = 0;
 
   const pane = document.createElement("div");
   pane.className = "terminal-pane";
@@ -164,6 +176,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
       attachShellIntegration(term, {
         promptStart: () => {
           setIdle(true);
+          // After a folder click's `cd`, list the new folder once the prompt has drawn.
+          if (listAfterCd) {
+            listAfterCd = false;
+            whenQuiet(() => {
+              void listFiles({ targets: [], all: showHidden }, "ls");
+            });
+          }
         },
         commandStart: () => {
           setIdle(false);
@@ -180,12 +199,18 @@ export async function startApp(root: HTMLElement): Promise<void> {
         },
       });
     },
+    onOutput: () => {
+      lastOutputAt = performance.now();
+    },
     onExit: () => {
       idle = false;
       prompt.hide();
     },
   });
   const { term } = session;
+  const fileList = new FileList(term, (entry) => {
+    openEntry(entry);
+  });
 
   function setIdle(value: boolean): void {
     idle = value;
@@ -234,6 +259,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
           closeFile: () => {
             editor.close();
           },
+          listFiles: (request, command) => {
+            void listFiles(request, command);
+          },
           listChanges: () => {
             void listChanges();
           },
@@ -255,6 +283,50 @@ export async function startApp(root: HTMLElement): Promise<void> {
         });
         break;
     }
+  }
+
+  /** Shows the app's clean `ls` for `request` in the terminal. */
+  async function listFiles(request: LsRequest, command: string): Promise<void> {
+    try {
+      const listings = await listDir(cwd, request.targets, request.all);
+      // A command may have started meanwhile; never write into its output.
+      if (!idle) return;
+      showHidden = request.all;
+      fileList.show(command, listings);
+    } catch (err) {
+      prompt.notify(`ls: ${String(err)}`, "error");
+    }
+  }
+
+  /** A click in the list: folders are entered (and listed), files open in the editor. */
+  function openEntry(entry: DirEntry): void {
+    if (!idle) {
+      prompt.notify("A command is running. Try again when it finishes.");
+      return;
+    }
+    if (entry.kind === "dir") {
+      const inCwd = entry.path.startsWith(`${cwd}/`);
+      const target = inCwd ? entry.path.slice(cwd.length + 1) : entry.path;
+      listAfterCd = true;
+      session.send(`cd ${shellQuote(target)}\r`);
+    } else if (entry.kind === "other") {
+      prompt.notify(
+        `${entry.name} isn't a file or folder the editor can open.`,
+      );
+    } else {
+      void openFile({ path: entry.path, force: true, editable: true });
+    }
+  }
+
+  /** Runs `action` once the terminal has had no output for a moment (max 1 s). */
+  function whenQuiet(action: () => void): void {
+    const started = performance.now();
+    const check = (): void => {
+      const now = performance.now();
+      if (now - lastOutputAt >= QUIET_MS || now - started >= 1000) action();
+      else setTimeout(check, QUIET_MS);
+    };
+    setTimeout(check, QUIET_MS);
   }
 
   async function openFile({

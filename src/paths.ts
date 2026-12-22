@@ -17,6 +17,13 @@ export const unescapeSpaces = (text: string): string =>
   text.replace(/\\ /g, " ");
 export const escapeSpaces = (text: string): string => text.replace(/ /g, "\\ ");
 
+/** Quotes `text` for the shell when it has anything but safe characters. */
+export function shellQuote(text: string): string {
+  return /^[\w@%+=:,./-]+$/.test(text)
+    ? text
+    : `'${text.replace(/'/g, "'\\''")}'`;
+}
+
 export function commonPrefix(items: readonly string[]): string {
   if (items.length === 0) return "";
   let prefix = items[0] ?? "";

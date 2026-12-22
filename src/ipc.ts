@@ -81,6 +81,33 @@ export function writeFile(
   return invoke("write_file", { path, text, base });
 }
 
+export interface DirEntry {
+  name: string;
+  /** Absolute path through the folder as typed (symlinks kept). */
+  path: string;
+  kind: "dir" | "file" | "executable" | "other";
+  symlink: boolean;
+}
+
+export interface Listing {
+  /** What was typed for this target. */
+  target: string;
+  entries: DirEntry[];
+  /** Entries left out of a huge folder. */
+  omitted: number;
+  /** Why the target couldn't be listed, ready to show. */
+  error: string | null;
+}
+
+/** Lists each target (relative to `cwd`; the current folder when empty). */
+export function listDir(
+  cwd: string,
+  targets: string[],
+  all: boolean,
+): Promise<Listing[]> {
+  return invoke<Listing[]>("list_dir", { cwd, targets, all });
+}
+
 /** 1-based line numbers of uncommitted changes, compared with `HEAD`. */
 export interface ChangeMarkers {
   added: number[];

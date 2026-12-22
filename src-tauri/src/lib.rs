@@ -5,6 +5,7 @@ mod files;
 mod git;
 mod hook;
 mod ipc;
+mod listing;
 mod login_path;
 mod pty;
 mod shell_integration;
@@ -62,6 +63,7 @@ pub fn run() {
             complete::complete_path,
             files::read_file,
             files::write_file,
+            listing::list_dir,
             git::git_markers,
             git::git_changed_files,
             pty::pty_spawn,
