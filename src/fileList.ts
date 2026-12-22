@@ -1,38 +1,55 @@
-// Draws the app's `ls` output into the terminal, one name per line, each clickable.
+// Draws the app's clickable lists into the terminal: `ls` (one name per line) and
+// `diff` (changed files with their git status).
 import type { IMarker, Terminal } from "@xterm/xterm";
 
-import type { DirEntry, Listing } from "./ipc";
+import type { ChangedFile, DirEntry, Listing } from "./ipc";
 import { cellWidth, label, safeName, sortEntries } from "./listing";
 
 const RESET = "\x1b[0m";
 const DIM = "\x1b[2m";
 const RED = "\x1b[31m";
+const GREEN = "\x1b[32m";
+const YELLOW = "\x1b[33m";
+const CYAN = "\x1b[36m";
 /** zsh's prompt from integration.zsh (`%F{8}❯%f `), redrawn after the list. */
 const PROMPT = "\x1b[90m❯\x1b[39m ";
 
-function color(entry: DirEntry): string {
+function entryColor(entry: DirEntry): string {
   if (entry.kind === "dir") return "\x1b[1;34m";
-  if (entry.symlink) return "\x1b[36m";
-  if (entry.kind === "executable") return "\x1b[32m";
-  if (entry.kind === "other") return "\x1b[33m";
+  if (entry.symlink) return CYAN;
+  if (entry.kind === "executable") return GREEN;
+  if (entry.kind === "other") return YELLOW;
   return "";
+}
+
+/** True when git reports the file as deleted, so there is nothing to open. */
+function isDeleted(file: ChangedFile): boolean {
+  return file.status.includes("D");
+}
+
+/** Colour for a two-letter `git status` code, like `git status` uses. */
+function statusColor(status: string): string {
+  if (status === "??" || status.includes("A")) return GREEN;
+  if (status.includes("D")) return RED;
+  if (status.includes("R") || status.includes("C")) return CYAN;
+  return YELLOW;
 }
 
 interface ClickableRow {
   /** Follows the row as the terminal scrolls; disposed when it leaves the scrollback. */
   marker: IMarker;
-  entry: DirEntry;
-  /** The name's width in cells; it starts at the first column. */
+  /** 0-based column where the clickable text starts, and its width in cells. */
+  start: number;
   width: number;
+  /** Shown by the terminal while hovering. */
+  title: string;
+  activate: () => void;
 }
 
 export class FileList {
   private rows: ClickableRow[] = [];
 
-  constructor(
-    private readonly term: Terminal,
-    private readonly onOpen: (entry: DirEntry) => void,
-  ) {
+  constructor(private readonly term: Terminal) {
     term.registerLinkProvider({
       provideLinks: (y, callback) => {
         const row = this.rows.find(
@@ -45,14 +62,12 @@ export class FileList {
         callback([
           {
             range: {
-              start: { x: 1, y },
-              end: { x: row.width, y },
+              start: { x: row.start + 1, y },
+              end: { x: row.start + row.width, y },
             },
-            text: row.entry.path,
+            text: row.title,
             decorations: { pointerCursor: true, underline: true },
-            activate: () => {
-              this.onOpen(row.entry);
-            },
+            activate: row.activate,
           },
         ]);
       },
@@ -63,9 +78,12 @@ export class FileList {
    * Writes `command` and its listings after the shell's prompt, then draws the prompt
    * again. The shell's cursor column is unchanged, so its line editor keeps working.
    */
-  show(command: string, listings: readonly Listing[]): void {
-    this.rows = this.rows.filter((row) => !row.marker.isDisposed);
-    this.line(safeName(command));
+  showListings(
+    command: string,
+    listings: readonly Listing[],
+    onOpen: (entry: DirEntry) => void,
+  ): void {
+    this.begin(command);
     const headers = listings.length > 1;
     listings.forEach((listing, index) => {
       if (headers) {
@@ -78,9 +96,13 @@ export class FileList {
       }
       for (const entry of sortEntries(listing.entries)) {
         const name = label(entry);
-        this.clickable(`${color(entry)}${name}${RESET}`, {
-          entry,
+        this.clickable(`${entryColor(entry)}${name}${RESET}`, {
+          start: 0,
           width: cellWidth(name),
+          title: entry.path,
+          activate: () => {
+            onOpen(entry);
+          },
         });
       }
       if (listing.omitted > 0) {
@@ -88,6 +110,39 @@ export class FileList {
       }
     });
     this.term.write(PROMPT);
+  }
+
+  /** Like {@link showListings}, for uncommitted files: status code, then a clickable path. */
+  showChanges(
+    command: string,
+    files: readonly ChangedFile[],
+    onOpen: (file: ChangedFile) => void,
+  ): void {
+    this.begin(command);
+    const count = `${files.length} changed file${files.length === 1 ? "" : "s"}`;
+    this.line(`${DIM}${count}, click one to open it:${RESET}`);
+    for (const file of files) {
+      const status = `${statusColor(file.status)}${file.status.padEnd(2)}${RESET} `;
+      const name = safeName(file.display);
+      if (isDeleted(file)) {
+        this.line(`${status}${DIM}${name} (deleted)${RESET}`);
+        continue;
+      }
+      this.clickable(`${status}${name}`, {
+        start: 3,
+        width: cellWidth(name),
+        title: file.path,
+        activate: () => {
+          onOpen(file);
+        },
+      });
+    }
+    this.term.write(PROMPT);
+  }
+
+  private begin(command: string): void {
+    this.rows = this.rows.filter((row) => !row.marker.isDisposed);
+    this.line(safeName(command));
   }
 
   private line(text: string): void {

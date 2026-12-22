@@ -275,21 +275,6 @@ body,
   caret-color: var(--fg);
 }
 
-.prompt-choice {
-  display: block;
-  padding: 1px 0;
-  border: none;
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.prompt-choice:hover {
-  color: var(--blue);
-}
-
 /* Git change markers in the editor (see changeMarkers.ts). */
 .cm-change-gutter .cm-gutterElement {
   padding: 0 4px;

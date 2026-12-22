@@ -206,9 +206,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     },
   });
   const { term } = session;
-  const fileList = new FileList(term, (entry) => {
-    openEntry(entry);
-  });
+  const fileList = new FileList(term);
 
   function setIdle(value: boolean): void {
     idle = value;
@@ -297,7 +295,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       // A command may have started meanwhile; never write into its output.
       if (!idle) return;
       if (clear) term.clear();
-      fileList.show(command, listings);
+      fileList.showListings(command, listings, openEntry);
     } catch (err) {
       prompt.notify(`ls: ${String(err)}`, "error");
     }
@@ -448,6 +446,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   }
 
+  /**
+   * `diff` with no arguments: clears the screen and lists uncommitted files in the
+   * terminal. The list stays, so you can click through the changes one by one.
+   */
   async function listChanges(): Promise<void> {
     try {
       const files = await gitChangedFiles(cwd);
@@ -455,15 +457,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
         prompt.notify("No uncommitted changes.");
         return;
       }
-      prompt.showChoices(
-        `${files.length} changed file${files.length === 1 ? "" : "s"}. Click one to view it:`,
-        files.map((file) => ({
-          label: `${file.status.trim()} ${file.display}`,
-          pick: () => {
-            void openFile({ path: file.path, force: true });
-          },
-        })),
-      );
+      // A command may have started meanwhile; never write into its output.
+      if (!idle) return;
+      term.clear();
+      fileList.showChanges("diff", files, (file) => {
+        void openFile({ path: file.path, force: true });
+      });
     } catch (err) {
       prompt.notify(String(err), "error");
     }
