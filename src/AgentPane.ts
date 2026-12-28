@@ -5,6 +5,8 @@ import { createTerminal, type TerminalSession } from "./TerminalView";
 
 /** Gap between the paste and Enter, so the TUI treats Enter as "submit". */
 const SUBMIT_DELAY_MS = 50;
+/** Exit status of a normal quit (`/exit`, Ctrl+D). */
+const EXIT_OK = 0;
 /** Exit status of a shell command that wasn't found. */
 const COMMAND_NOT_FOUND = 127;
 
@@ -28,13 +30,15 @@ export class AgentPane {
   readonly element = document.createElement("section");
   private running: Running | null = null;
   private starting: Promise<Running> | null = null;
+  /** Sessions ended on purpose (`restart`); their exit changes nothing. */
+  private readonly stopped = new WeakSet<TerminalSession>();
   /** Set by `restart`: the next start is a new session, without asking. */
   private startNew = false;
 
   /**
    * `cwd` gives the folder to start `claude` in, and `chooseResume` decides whether to
    * continue the last session there (it may ask the user). `onExit` runs when `claude`
-   * ends; the next `ask` starts it again.
+   * ends (after a normal quit the pane has closed); the next `ask` starts it again.
    */
   constructor(
     private readonly cwd: () => string,
@@ -124,6 +128,7 @@ export class AgentPane {
     this.running = null;
     this.starting = null;
     if (running) {
+      this.stopped.add(running.session);
       running.session.kill();
       running.session.dispose();
     }
@@ -168,7 +173,14 @@ export class AgentPane {
             " to sign in with your company account, then try again.\r\n",
         );
       }
-      if (this.running?.session === session) this.running = null;
+      if (this.stopped.has(session)) return;
+      this.running = null;
+      // A normal quit closes the pane; after a failure it stays open to show why.
+      if (code === EXIT_OK) {
+        session.dispose();
+        this.element.replaceChildren();
+        this.hide();
+      }
       this.onExit();
     };
 
