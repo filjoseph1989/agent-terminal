@@ -1,25 +1,58 @@
-// Draws the app's clickable lists into the terminal: `ls` (one name per line) and
+// Draws the app's clickable lists into the terminal: `ls` (an icon and name per line) and
 // `diff` (changed files with their git status).
 import type { IMarker, Terminal } from "@xterm/xterm";
 
 import type { ChangedFile, DirEntry, Listing } from "./ipc";
-import { cellWidth, label, safeName, sortEntries } from "./listing";
+import {
+  cellWidth,
+  entryType,
+  isHidden,
+  label,
+  safeName,
+  sortEntries,
+  type EntryType,
+} from "./listing";
 
 const RESET = "\x1b[0m";
 const DIM = "\x1b[2m";
 const RED = "\x1b[31m";
 const GREEN = "\x1b[32m";
 const YELLOW = "\x1b[33m";
+const BLUE = "\x1b[34m";
+const MAGENTA = "\x1b[35m";
 const CYAN = "\x1b[36m";
+const GRAY = "\x1b[90m";
+const WHITE = "\x1b[97m";
 /** zsh's prompt from integration.zsh (`%F{8}❯%f `), redrawn after the list. */
 const PROMPT = "\x1b[90m❯\x1b[39m ";
 
-function entryColor(entry: DirEntry): string {
-  if (entry.kind === "dir") return "\x1b[1;34m";
-  if (entry.symlink) return CYAN;
-  if (entry.kind === "executable") return GREEN;
-  if (entry.kind === "other") return YELLOW;
-  return "";
+/** Each type's icon (one cell wide), the icon's colour and the name's colour. */
+const STYLES: Readonly<
+  Record<EntryType, { icon: string; color: string; name: string }>
+> = {
+  parent: { icon: "↑", color: GRAY, name: GRAY },
+  dir: { icon: "▸", color: BLUE, name: "\x1b[1;34m" },
+  symlink: { icon: "↪", color: CYAN, name: CYAN },
+  executable: { icon: "✱", color: GREEN, name: GREEN },
+  image: { icon: "◆", color: MAGENTA, name: "" },
+  doc: { icon: "≡", color: WHITE, name: "" },
+  code: { icon: "◇", color: YELLOW, name: "" },
+  config: { icon: "∗", color: GRAY, name: "" },
+  archive: { icon: "▣", color: RED, name: "" },
+  other: { icon: "?", color: YELLOW, name: YELLOW },
+  file: { icon: "·", color: GRAY, name: "" },
+};
+const INDENT = "  ";
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+/** `3 folders, 5 files` (the `..` entry isn't counted). */
+function counts(entries: readonly DirEntry[]): string {
+  const listed = entries.filter((e) => e.name !== "..");
+  const folders = listed.filter((e) => e.kind === "dir").length;
+  return `${plural(folders, "folder")}, ${plural(listed.length - folders, "file")}`;
 }
 
 /** True when git reports the file as deleted, so there is nothing to open. */
@@ -80,36 +113,41 @@ export class FileList {
   /**
    * Writes `command` and its listings after the shell's prompt, then draws the prompt
    * again. The shell's cursor column is unchanged, so its line editor keeps working.
+   * `here` is how to show the current folder (the `.` target) in a listing's header.
    */
   showListings(
     command: string,
     listings: readonly Listing[],
+    here: string,
     onOpen: (entry: DirEntry) => void,
   ): void {
     this.begin(command);
-    const headers = listings.length > 1;
     listings.forEach((listing, index) => {
-      if (headers) {
-        if (index > 0) this.line("");
-        this.line(`${safeName(listing.target)}:`);
-      }
+      if (index > 0) this.line("");
+      const where = listing.target === "." ? here : safeName(listing.target);
       if (listing.error) {
         this.line(`${RED}ls: ${safeName(listing.error)}${RESET}`);
         return;
       }
+      this.line(`${DIM}${where} · ${counts(listing.entries)}${RESET}`);
       for (const entry of sortEntries(listing.entries)) {
         const name = label(entry);
-        this.clickable(`${entryColor(entry)}${name}${RESET}`, {
-          start: 0,
-          width: cellWidth(name),
-          title: entry.path,
-          activate: () => {
-            onOpen(entry);
+        const style = STYLES[entryType(entry)];
+        const nameColor = isHidden(entry) ? DIM : style.name;
+        this.clickable(
+          `${INDENT}${style.color}${style.icon}${RESET} ${nameColor}${name}${RESET}`,
+          {
+            start: INDENT.length,
+            width: 2 + cellWidth(name),
+            title: entry.path,
+            activate: () => {
+              onOpen(entry);
+            },
           },
-        });
+        );
       }
       if (listing.omitted > 0) {
-        this.line(`${DIM}… ${listing.omitted} more not shown${RESET}`);
+        this.line(`${INDENT}${DIM}… ${listing.omitted} more not shown${RESET}`);
       }
     });
     this.term.write(PROMPT);

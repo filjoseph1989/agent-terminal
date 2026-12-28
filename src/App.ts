@@ -311,7 +311,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
       // A command may have started meanwhile; never write into its output.
       if (!idle) return;
       if (clear) term.clear();
-      fileList.showListings(command, listings, openEntry);
+      fileList.showListings(
+        command,
+        listings,
+        displayPath(cwd, home),
+        openEntry,
+      );
     } catch (err) {
       prompt.notify(`ls: ${String(err)}`, "error");
     }
