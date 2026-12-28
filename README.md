@@ -45,6 +45,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - Claude asks for permission in its own interface. When it does, the pane comes into view and takes the keys.
 - **Edit preview:** when Claude asks to edit a file, the editor shows the proposed change as a diff before you approve.
 - **Continue or start new:** if the folder has an earlier Claude session, the prompt line asks whether to continue it (Enter, `claude --continue`) or start a new one (N). With no earlier session, Claude just starts.
+- Quitting Claude (`/exit`, Ctrl+D) closes its pane; if it fails to start, the pane stays open to show why.
 - Ctrl+C on an empty prompt interrupts Claude. `clear-agent` always starts a new session.
 - `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from Claude's environment, so usage goes to your signed-in account. Hooks are passed with `--settings`, so `~/.claude` is never modified.
 

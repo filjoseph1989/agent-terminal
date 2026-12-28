@@ -144,6 +144,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     },
     () => {
       setAgentStatus("off");
+      if (idle && !agent.isVisible) prompt.focus();
     },
   );
   await onAgentHook(({ ptyId, event }) => {
