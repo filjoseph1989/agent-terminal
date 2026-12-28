@@ -185,8 +185,12 @@ export function ptySpawn(
   return invoke<PtyId>("pty_spawn", { cols, rows, onData: channel });
 }
 
-/** Starts `claude` in the agent pane. Output arrives as raw bytes on `onData`. */
+/**
+ * Starts `claude` in the agent pane, in the folder `cwd`. Output arrives as raw bytes
+ * on `onData`.
+ */
 export function agentSpawn(
+  cwd: string,
   cols: number,
   rows: number,
   onData: (data: Uint8Array) => void,
@@ -194,7 +198,7 @@ export function agentSpawn(
   const channel = new Channel<ArrayBuffer>((buffer) => {
     onData(new Uint8Array(buffer));
   });
-  return invoke<PtyId>("agent_spawn", { cols, rows, onData: channel });
+  return invoke<PtyId>("agent_spawn", { cwd, cols, rows, onData: channel });
 }
 
 export function ptyKill(id: PtyId): Promise<void> {

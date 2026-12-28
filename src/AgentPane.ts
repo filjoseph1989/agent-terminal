@@ -3,10 +3,6 @@
 import { agentSpawn, type PtyId } from "./ipc";
 import { createTerminal, type TerminalSession } from "./TerminalView";
 
-/** `claude` is ready for input once its first screen has been quiet this long. */
-const READY_QUIET_MS = 500;
-/** Send anyway after this long, in case it never goes quiet. */
-const READY_TIMEOUT_MS = 15_000;
 /** Gap between the paste and Enter, so the TUI treats Enter as "submit". */
 const SUBMIT_DELAY_MS = 50;
 /** Exit status of a shell command that wasn't found. */
@@ -19,7 +15,13 @@ const ESCAPE = "\x1b";
 interface Running {
   session: TerminalSession;
   id: PtyId;
+  /**
+   * Resolves once `claude` is past its startup questions (trust, login): signalled by its
+   * first hook event, since hooks only run in a trusted folder. Also resolves on exit.
+   */
   ready: Promise<void>;
+  isReady: boolean;
+  markReady: () => void;
 }
 
 export class AgentPane {
@@ -27,8 +29,14 @@ export class AgentPane {
   private running: Running | null = null;
   private starting: Promise<Running> | null = null;
 
-  /** `onExit` runs when `claude` ends; the next `ask` starts a fresh session. */
-  constructor(private readonly onExit: () => void) {
+  /**
+   * `cwd` gives the folder to start `claude` in. `onExit` runs when `claude` ends; the
+   * next `ask` starts a fresh session.
+   */
+  constructor(
+    private readonly cwd: () => string,
+    private readonly onExit: () => void,
+  ) {
     this.element.className = "agent-pane";
     this.element.hidden = true;
   }
@@ -42,6 +50,16 @@ export class AgentPane {
     return this.running?.id ?? null;
   }
 
+  /** False while `claude` is starting, or still asking its startup questions. */
+  get isReady(): boolean {
+    return this.running?.isReady ?? false;
+  }
+
+  /** Called for each hook event from this pane's `claude`: it's running and trusted. */
+  markReady(): void {
+    this.running?.markReady();
+  }
+
   show(): void {
     this.element.hidden = false;
   }
@@ -50,10 +68,11 @@ export class AgentPane {
     this.element.hidden = true;
   }
 
-  /** Shows the pane, starting `claude` if needed. */
+  /** Shows the pane, starting `claude` if needed, and gives it the keys. */
   async open(): Promise<void> {
     this.show();
     await this.ensureRunning();
+    this.focus();
   }
 
   async toggle(): Promise<void> {
@@ -65,11 +84,20 @@ export class AgentPane {
     this.running?.session.term.focus();
   }
 
-  /** Types `text` into Claude's prompt and submits it. */
+  /**
+   * Types `text` into Claude's prompt and submits it. While `claude` is still starting,
+   * the pane gets the keys (for questions like "Trust this folder?") and `text` waits:
+   * sending it early would answer the question with Enter.
+   */
   async ask(text: string): Promise<void> {
     this.show();
-    const { session, ready } = await this.ensureRunning();
-    await ready;
+    const running = await this.ensureRunning();
+    if (!running.isReady) {
+      this.focus();
+      await running.ready;
+      if (this.running !== running) throw new Error("Claude exited");
+    }
+    const { session } = running;
     session.send(`${BRACKETED_PASTE_START}${text}${BRACKETED_PASTE_END}`);
     await delay(SUBMIT_DELAY_MS);
     session.send("\r");
@@ -111,12 +139,10 @@ export class AgentPane {
     host.className = "agent-terminal";
     this.element.append(host);
 
-    let markReady = (): void => undefined;
+    let resolveReady = (): void => undefined;
     const ready = new Promise<void>((resolve) => {
-      markReady = resolve;
+      resolveReady = resolve;
     });
-    let quietTimer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = setTimeout(markReady, READY_TIMEOUT_MS);
 
     // `claude` can exit before `createTerminal` returns (e.g. not installed), so the exit
     // is recorded and handled once the session exists.
@@ -139,24 +165,25 @@ export class AgentPane {
     };
 
     const session = await createTerminal(host, {
-      spawn: agentSpawn,
-      onOutput: () => {
-        clearTimeout(quietTimer);
-        quietTimer = setTimeout(() => {
-          clearTimeout(timeout);
-          markReady();
-        }, READY_QUIET_MS);
-      },
+      spawn: (cols, rows, onData) => agentSpawn(this.cwd(), cols, rows, onData),
       onExit: (code) => {
-        clearTimeout(timeout);
-        markReady();
+        resolveReady();
         if (state.session) handleExit(state.session, code);
         else state.earlyExit = { code };
       },
     });
     state.session = session;
 
-    const running: Running = { session, id: session.id, ready };
+    const running: Running = {
+      session,
+      id: session.id,
+      ready,
+      isReady: false,
+      markReady: () => {
+        running.isReady = true;
+        resolveReady();
+      },
+    };
     this.running = running;
     if (state.earlyExit) handleExit(session, state.earlyExit.code);
     return running;

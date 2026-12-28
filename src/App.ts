@@ -123,11 +123,15 @@ export async function startApp(root: HTMLElement): Promise<void> {
     agentStatus = status;
     prompt.setAgentStatus(status);
   };
-  const agent = new AgentPane(() => {
-    setAgentStatus("off");
-  });
+  const agent = new AgentPane(
+    () => cwd,
+    () => {
+      setAgentStatus("off");
+    },
+  );
   await onAgentHook(({ ptyId, event }) => {
     if (ptyId !== agent.ptyId) return;
+    agent.markReady();
     const signal = agentSignal(event);
     if (!signal) return;
     // A new turn, the end of a turn, or a new permission request all mean the previewed
@@ -297,17 +301,22 @@ export async function startApp(root: HTMLElement): Promise<void> {
         });
         break;
       case "agent":
-        agent.ask(target.text).catch((err: unknown) => {
-          prompt.notify(`Could not reach Claude: ${String(err)}`, "error");
-        });
+        if (!agent.isReady)
+          prompt.notify(
+            "Claude is starting. If it asks a question, answer it in the Claude pane; your message is sent once it's ready.",
+          );
+        agent
+          .ask(target.text)
+          .then(() => {
+            if (idle) prompt.focus();
+          })
+          .catch((err: unknown) => {
+            prompt.notify(`Could not reach Claude: ${String(err)}`, "error");
+          });
         break;
     }
   }
 
-  /**
-   * Shows the app's clean `ls` for `request` in the terminal. With `clear` (after a
-   * folder click) the screen is cleared first, like `clear`, so only the new list shows.
-   */
   /** Lists files on a cleared screen, so only the newest list is ever shown. */
   async function listFiles(request: LsRequest, command: string): Promise<void> {
     try {
