@@ -24,6 +24,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - Your real zsh in a PTY, rendered with WebGL, with shell integration (prompt, command and folder tracking) injected without touching your zsh config.
 - **Clickable `ls`:** `..`, folders and files, each with a type icon and colour (▸ folder, ≡ doc, ◇ code, ◆ image, ∗ config, ▣ archive, ✱ executable, ↪ symlink; dotfiles dimmed and listed last). Each list replaces the previous one on a clean screen. Click a folder to go into it and list it; click a file to open it in the editor. Pipes, globs and flags like `-t` run the real `ls`.
 - **Clickable `diff`:** with no arguments, lists uncommitted files with their git status; click through them one by one.
+- **Right-click a name** in the `ls` or `diff` list for **Copy Full Path** or **Copy Relative Path** (from the current folder), alongside the usual Copy.
 - ⌘-click opens web links in your browser.
 - `clear` clears the screen.
 

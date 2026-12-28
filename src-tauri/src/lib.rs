@@ -1,4 +1,5 @@
 mod agent;
+mod clipboard;
 mod complete;
 mod cwd;
 mod files;
@@ -60,6 +61,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             cwd::app_info,
+            clipboard::copy_text,
             complete::complete_path,
             files::read_file,
             files::write_file,

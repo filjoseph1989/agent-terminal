@@ -70,6 +70,8 @@ interface ClickableRow {
 
 export class FileList {
   private rows: ClickableRow[] = [];
+  /** The row under the mouse, for the right-click menu. */
+  private hovered: ClickableRow | null = null;
 
   constructor(private readonly term: Terminal) {
     term.registerLinkProvider({
@@ -89,6 +91,12 @@ export class FileList {
             },
             text: row.title,
             decorations: { pointerCursor: true, underline: true },
+            hover: () => {
+              this.hovered = row;
+            },
+            leave: () => {
+              if (this.hovered === row) this.hovered = null;
+            },
             // The terminal may keep a link from a list that was since cleared; ignore it.
             activate: () => {
               if (!row.marker.isDisposed) row.activate();
@@ -97,6 +105,12 @@ export class FileList {
         ]);
       },
     });
+  }
+
+  /** Full path of the list entry under the mouse, if any. */
+  get hoveredPath(): string | null {
+    const row = this.hovered;
+    return row && !row.marker.isDisposed ? row.title : null;
   }
 
   /**

@@ -5,6 +5,7 @@ import {
   displayPath,
   escapeSpaces,
   lastToken,
+  relativePath,
   resolvePath,
   shellQuote,
   unescapeSpaces,
@@ -54,5 +55,16 @@ describe("resolvePath", () => {
     expect(resolvePath("/a/b", "./x/../c.png")).toBe("/a/b/c.png");
     expect(resolvePath("/a/b", "../../../c")).toBe("/c");
     expect(resolvePath("/a/b", "/etc//hosts")).toBe("/etc/hosts");
+  });
+});
+
+describe("relativePath", () => {
+  it("writes a path relative to a folder", () => {
+    expect(relativePath("/a/b", "/a/b/c.md")).toBe("c.md");
+    expect(relativePath("/a/b", "/a/b/src/x.ts")).toBe("src/x.ts");
+    expect(relativePath("/a/b", "/a/lib/x.ts")).toBe("../lib/x.ts");
+    expect(relativePath("/a/b", "/a/b")).toBe(".");
+    expect(relativePath("/a/b", "/a")).toBe("..");
+    expect(relativePath("/a/bc", "/a/b/x")).toBe("../b/x");
   });
 });
