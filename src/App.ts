@@ -201,7 +201,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
           if (listAfterCd) {
             listAfterCd = false;
             whenQuiet(() => {
-              void listFiles({ targets: [] }, "ls", { clear: true });
+              void listFiles({ targets: [] }, "ls");
             });
           }
         },
@@ -308,16 +308,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
    * Shows the app's clean `ls` for `request` in the terminal. With `clear` (after a
    * folder click) the screen is cleared first, like `clear`, so only the new list shows.
    */
-  async function listFiles(
-    request: LsRequest,
-    command: string,
-    { clear = false }: { clear?: boolean } = {},
-  ): Promise<void> {
+  /** Lists files on a cleared screen, so only the newest list is ever shown. */
+  async function listFiles(request: LsRequest, command: string): Promise<void> {
     try {
       const listings = await listDir(cwd, request.targets);
       // A command may have started meanwhile; never write into its output.
       if (!idle) return;
-      if (clear) term.clear();
+      term.clear();
       fileList.showListings(
         command,
         listings,
