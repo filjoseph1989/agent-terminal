@@ -1,4 +1,5 @@
-// The app's own `ls`: every entry (hidden ones included), one name per line with an icon.
+// The app's own `ls`: every entry (hidden ones included), one name per line with an icon
+// (icons are in fileIcons.ts).
 // Parses the command and orders the names; drawing them clickable is in fileList.ts.
 import type { DirEntry } from "./ipc";
 import { unescapeSpaces } from "./paths";
@@ -65,65 +66,6 @@ export function sortEntries(entries: readonly DirEntry[]): DirEntry[] {
   return [...entries].sort(
     (a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name),
   );
-}
-
-/** What an entry is, for its icon and colour. */
-export type EntryType =
-  | "parent"
-  | "dir"
-  | "symlink"
-  | "executable"
-  | "image"
-  | "doc"
-  | "code"
-  | "config"
-  | "archive"
-  | "other"
-  | "file";
-
-const EXTENSION_TYPES: Record<string, EntryType> = {};
-for (const [type, extensions] of [
-  ["image", "png jpg jpeg gif webp svg ico bmp tiff heic avif"],
-  ["doc", "md markdown mdx txt rst pdf adoc org rtf doc docx"],
-  [
-    "code",
-    "ts tsx js jsx mjs cjs rs py go rb php java kt swift c h cc cpp hpp cs m " +
-      "sh zsh bash fish lua dart scala ex exs erl hs vue svelte css scss sass " +
-      "less html htm sql",
-  ],
-  [
-    "config",
-    "json jsonc json5 yaml yml toml ini conf cfg env lock xml plist properties",
-  ],
-  ["archive", "zip tar gz tgz bz2 xz 7z rar dmg pkg iso"],
-] as const) {
-  for (const ext of extensions.split(" ")) EXTENSION_TYPES[ext] = type;
-}
-/** Config files known by name rather than extension. */
-const CONFIG_NAMES = new Set([
-  "makefile",
-  "dockerfile",
-  "license",
-  ".gitignore",
-  ".gitattributes",
-  ".editorconfig",
-  ".npmrc",
-  ".prettierrc",
-  ".prettierignore",
-  ".env",
-]);
-
-export function entryType(entry: DirEntry): EntryType {
-  if (entry.name === "..") return "parent";
-  if (entry.kind === "dir") return "dir";
-  if (entry.symlink) return "symlink";
-  if (entry.kind === "other") return "other";
-  const name = entry.name.toLowerCase();
-  if (CONFIG_NAMES.has(name) || name.startsWith(".env.")) return "config";
-  const dot = name.lastIndexOf(".");
-  const type = dot > 0 ? EXTENSION_TYPES[name.slice(dot + 1)] : undefined;
-  if (type) return type;
-  return entry.kind === "executable" ? "executable" : "file";
 }
 
 function plural(count: number, word: string): string {

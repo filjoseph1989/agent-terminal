@@ -2,47 +2,33 @@
 // `diff` (changed files with their git status).
 import type { IMarker, Terminal } from "@xterm/xterm";
 
+import { iconUrl } from "./fileIcons";
 import type { ChangedFile, DirEntry, Listing } from "./ipc";
-import {
-  cellWidth,
-  entryType,
-  isHidden,
-  label,
-  safeName,
-  sortEntries,
-  type EntryType,
-} from "./listing";
+import { cellWidth, isHidden, label, safeName, sortEntries } from "./listing";
 
 const RESET = "\x1b[0m";
 const DIM = "\x1b[2m";
 const RED = "\x1b[31m";
 const GREEN = "\x1b[32m";
 const YELLOW = "\x1b[33m";
-const BLUE = "\x1b[34m";
-const MAGENTA = "\x1b[35m";
 const CYAN = "\x1b[36m";
-const GRAY = "\x1b[90m";
-const WHITE = "\x1b[97m";
+const BOLD_BLUE = "\x1b[1;34m";
 /** zsh's prompt from integration.zsh (`%F{8}❯%f `), redrawn after the list. */
 const PROMPT = "\x1b[90m❯\x1b[39m ";
 
-/** Each type's icon (one cell wide), the icon's colour and the name's colour. */
-const STYLES: Readonly<
-  Record<EntryType, { icon: string; color: string; name: string }>
-> = {
-  parent: { icon: "↑", color: GRAY, name: GRAY },
-  dir: { icon: "▸", color: BLUE, name: "\x1b[1;34m" },
-  symlink: { icon: "↪", color: CYAN, name: CYAN },
-  executable: { icon: "✱", color: GREEN, name: GREEN },
-  image: { icon: "◆", color: MAGENTA, name: "" },
-  doc: { icon: "≡", color: WHITE, name: "" },
-  code: { icon: "◇", color: YELLOW, name: "" },
-  config: { icon: "∗", color: GRAY, name: "" },
-  archive: { icon: "▣", color: RED, name: "" },
-  other: { icon: "?", color: YELLOW, name: YELLOW },
-  file: { icon: "·", color: GRAY, name: "" },
-};
 const INDENT = "  ";
+/** Cells the icon takes; left blank in the text and covered by the icon image. */
+const ICON_CELLS = 2;
+
+/** Colour for a name: folders bold blue, like `ls -G`; hidden entries dimmed. */
+function nameColor(entry: DirEntry): string {
+  if (entry.name === ".." || isHidden(entry)) return DIM;
+  if (entry.kind === "dir") return BOLD_BLUE;
+  if (entry.symlink) return CYAN;
+  if (entry.kind === "executable") return GREEN;
+  if (entry.kind === "other") return YELLOW;
+  return "";
+}
 
 /** True when git reports the file as deleted, so there is nothing to open. */
 function isDeleted(file: ChangedFile): boolean {
@@ -136,17 +122,20 @@ export class FileList {
       }
       for (const entry of sortEntries(listing.entries)) {
         const name = label(entry);
-        const style = STYLES[entryType(entry)];
-        const nameColor = isHidden(entry) ? DIM : style.name;
+        const icon = iconUrl(entry);
+        const dim = entry.name === ".." || isHidden(entry);
         this.clickable(
-          `${INDENT}${style.color}${style.icon}${RESET} ${nameColor}${name}${RESET}`,
+          `${INDENT}${" ".repeat(ICON_CELLS)} ${nameColor(entry)}${name}${RESET}`,
           {
             start: INDENT.length,
-            width: 2 + cellWidth(name),
+            width: ICON_CELLS + 1 + cellWidth(name),
             title: entry.path,
             activate: () => {
               onOpen(entry);
             },
+          },
+          (marker) => {
+            if (icon) this.drawIcon(marker, icon, dim);
           },
         );
       }
@@ -194,11 +183,46 @@ export class FileList {
     this.term.write(`${text}\r\n`);
   }
 
-  private clickable(text: string, row: Omit<ClickableRow, "marker">): void {
+  /** Writes a clickable row; `decorate` can add overlays pinned to the row's marker. */
+  private clickable(
+    text: string,
+    row: Omit<ClickableRow, "marker">,
+    decorate?: (marker: IMarker) => void,
+  ): void {
     // The marker goes on the row once it's written, before the line break moves the cursor.
     this.term.write(text, () => {
-      this.rows.push({ ...row, marker: this.term.registerMarker(0) });
+      const marker = this.term.registerMarker(0);
+      this.rows.push({ ...row, marker });
+      // An error here would stop the terminal from drawing the rest of the list.
+      try {
+        decorate?.(marker);
+      } catch (err) {
+        console.error(err);
+      }
     });
     this.term.write("\r\n");
+  }
+
+  /**
+   * Shows the icon image over the row's blank icon cells. It scrolls with the row and
+   * goes away with it (a cleared screen disposes the marker and so the decoration).
+   */
+  private drawIcon(marker: IMarker, url: string, dim: boolean): void {
+    const decoration = this.term.registerDecoration({
+      marker,
+      x: INDENT.length,
+      width: ICON_CELLS,
+      layer: "top",
+    });
+    decoration?.onRender((element) => {
+      if (element.firstChild) return;
+      // Clicks and hovers go through to the terminal, so the icon is part of the link.
+      element.style.pointerEvents = "none";
+      const img = document.createElement("img");
+      img.className = dim ? "ls-icon dim" : "ls-icon";
+      img.src = url;
+      img.alt = "";
+      element.append(img);
+    });
   }
 }

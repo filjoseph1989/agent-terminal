@@ -4,7 +4,6 @@ import type { DirEntry } from "./ipc";
 import {
   cellWidth,
   countEntries,
-  entryType,
   isHidden,
   label,
   parseLs,
@@ -69,26 +68,6 @@ describe("names", () => {
       "file10",
       ".env",
     ]);
-  });
-
-  it("types entries for their icon", () => {
-    const type = (name: string, extra: Partial<DirEntry> = {}): string =>
-      entryType(entry(name, extra));
-    expect(type("..", { kind: "dir" })).toBe("parent");
-    expect(type("src", { kind: "dir" })).toBe("dir");
-    expect(type("link.md", { symlink: true })).toBe("symlink");
-    expect(type("Screenshot.PNG")).toBe("image");
-    expect(type("README.md")).toBe("doc");
-    expect(type("main.rs")).toBe("code");
-    expect(type("pnpm-lock.yaml")).toBe("config");
-    expect(type("Makefile")).toBe("config");
-    expect(type(".env.local")).toBe("config");
-    expect(type("build.zip")).toBe("archive");
-    expect(type("run", { kind: "executable" })).toBe("executable");
-    expect(type("deploy.sh", { kind: "executable" })).toBe("code");
-    expect(type("socket", { kind: "other" })).toBe("other");
-    expect(type(".bashrc")).toBe("file");
-    expect(type("notes")).toBe("file");
   });
 
   it("counts folders and files, leaving out ..", () => {
