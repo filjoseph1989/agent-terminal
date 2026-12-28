@@ -22,7 +22,8 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 
 ### Terminal
 
-- Your real zsh in a PTY, rendered with WebGL, with shell integration (prompt, command and folder tracking) injected without touching your zsh config.
+- Your real zsh login shell in a PTY, with your own `~/.zshrc`, aliases, functions and nvm. It's rendered with WebGL, and shell integration (prompt, command and folder tracking) is injected without touching your zsh config.
+- Each command in the scrollback has a dim `❯` in front of it.
 - **Clickable `ls`:** `..`, folders and files, each with its [Catppuccin](https://github.com/catppuccin/vscode-icons) file icon (special folders like `src/` and `.git/`, files by name and type; dotfiles dimmed and listed last). Each list replaces the previous one on a clean screen. Click a folder to go into it and list it; click a file to open it in the editor. Pipes, globs and flags like `-t` run the real `ls`.
 - **Clickable `diff`:** with no arguments, lists uncommitted files with their git status; click through them one by one.
 - **Right-click a name** in the `ls` or `diff` list for **Copy Full Path** or **Copy Relative Path** (from the current folder), alongside the usual Copy.
@@ -32,9 +33,11 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 ### Editor panel
 
 - `view <file>[:line]` opens it read-only; `edit <file>[:line]` opens it editable. `-f` allows files outside the launch folder. `close` or Esc closes it. The panel is resizable.
-- Syntax highlighting for most languages (loaded on demand); files above 5 MB open without highlighting.
+- Syntax highlighting for most languages (loaded on demand); files above 5 MB open without highlighting. Binary files and files over 50 MB can't be opened.
+- A yellow `●` in the header marks unsaved edits. If they can't be saved, the first Esc only warns and a second Esc discards them; another file can't be opened until then.
 - **Git change colours:** added and modified lines are tinted, with deletion markers in the gutter, refreshed live as the file changes.
 - **Autosave** 1 second after you stop typing, and before closing, opening another file or switching apps. ⌘S saves at once.
+- **Nothing lost on quit:** the close button, ⌘W and ⌘Q save unsaved edits first. If they can't be saved (a conflict or an error), the window stays open with a warning; closing again discards them.
 - **Safe saves:** atomic writes that keep permissions and CRLF line endings, and a refusal to save non-UTF-8 files. If the file changes on disk while you have unsaved edits, a banner offers **Reload** or **Keep mine**.
 - **Markdown** files open rendered, with a **Preview / Edit** switch: tables, task lists, code, local images, links that open in your browser or the editor, and `#anchor` scrolling. The HTML is sanitized.
 - **Paste a screenshot** into a Markdown file: the image is saved next to the file (`image.png`, `image-1.png`, …) and `![alt text](image.png)` is inserted.
@@ -44,7 +47,8 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - **⌘J** shows or hides the Claude pane, starting `claude` on first use in the folder you are in. Plain-English lines from the prompt are pasted into it.
 - While Claude starts, the pane gets the keys so you can answer its own questions (like "Trust this folder?"); your message is sent once Claude is ready.
 - Claude asks for permission in its own interface. When it does, the pane comes into view and takes the keys.
-- **Edit preview:** when Claude asks to edit a file, the editor shows the proposed change as a diff before you approve.
+- **Edit preview:** when Claude asks to edit a file, the editor shows the proposed change as a diff before you approve. Answering yes shows the real file; no returns to the file as it is on disk.
+- When Claude finishes, the keys go back to the prompt line.
 - **Continue or start new:** if the folder has an earlier Claude session, the prompt line asks whether to continue it (Enter, `claude --continue`) or start a new one (N). With no earlier session, Claude just starts.
 - Quitting Claude (`/exit`, Ctrl+D) closes its pane; if it fails to start, the pane stays open to show why.
 - Ctrl+C on an empty prompt interrupts Claude. `clear-agent` always starts a new session.
@@ -57,6 +61,23 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - Each new window opens with a short welcome: a greeting for the time of day, the version and a few tips.
 - ⌘+ / ⌘− / ⌘0 change the text size in every window.
 - Starts in under a second; the app is about 5 MB.
+
+## Keyboard shortcuts
+
+| Key          | What it does                                                     |
+| ------------ | ---------------------------------------------------------------- |
+| ↑ / ↓        | Command history (per launch folder)                              |
+| Tab          | Completes paths, including after `view` and `edit`               |
+| Ctrl+C       | Clears the line; on an empty line, interrupts Claude             |
+| Ctrl+Space   | Cycles the mode: auto → shell → agent                            |
+| Option       | Works as Meta                                                    |
+| ⌘J           | Shows or hides the Claude pane                                   |
+| ⌘F           | Searches inside the open file                                    |
+| ⌘S           | Saves the file you're editing                                    |
+| Esc          | Closes the editor panel                                          |
+| ⌘+ / ⌘− / ⌘0 | Text size bigger, smaller or reset, in every window (remembered) |
+| ⌘-click      | Opens a web, mailto or tel link in your browser                  |
+| ⌘W / ⌘Q      | Closes the window / quits, saving unsaved edits first            |
 
 ## Install
 
@@ -87,7 +108,12 @@ Needs Rust, Node, pnpm and the `claude` CLI (signed in).
 - Tabs or split panes, and a ⌘K command palette
 - GitButler support: colour changed lines by virtual branch
 - A `/usage` button
-- A warning when quitting with unsaved edits
+- Image preview in the editor
+
+## Known issues
+
+- macOS uses Ctrl+Space to switch keyboard input sources, so the mode hotkey may not work. Turn that shortcut off in System Settings, or use `mode shell` / `mode agent`.
+- Prompt themes such as Powerlevel10k may still draw their own prompt in the scrollback.
 
 ## Credits
 
