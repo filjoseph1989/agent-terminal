@@ -49,14 +49,19 @@ export function label(entry: DirEntry): string {
   return safeName(entry.name) + (entry.kind === "dir" ? "/" : "");
 }
 
-/** `..` first, then folders, then files; each like Finder: case-insensitive, numbers in order. */
+/**
+ * `..` first, then folders, then files, with hidden (dot) entries at the end of each
+ * group. Within a group, like Finder: case-insensitive, numbers in order.
+ */
 export function sortEntries(entries: readonly DirEntry[]): DirEntry[] {
   const collator = new Intl.Collator(undefined, {
     numeric: true,
     sensitivity: "base",
   });
   const rank = (entry: DirEntry): number =>
-    entry.name === ".." ? 0 : entry.kind === "dir" ? 1 : 2;
+    entry.name === ".."
+      ? 0
+      : (entry.kind === "dir" ? 1 : 3) + (isHidden(entry) ? 1 : 0);
   return [...entries].sort(
     (a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name),
   );
