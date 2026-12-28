@@ -48,6 +48,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 ### App
 
 - `agent-terminal [folder]` opens a window in that folder (default: the current one). Each window has its own shell and Claude session, all in one running app.
+- Each new window opens with a short welcome: a greeting for the time of day, the version and a few tips.
 - ⌘+ / ⌘− / ⌘0 change the text size in every window.
 - Starts in under a second; the app is about 5 MB.
 

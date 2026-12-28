@@ -5,6 +5,7 @@
 //                   prompt, or when the shell has no integration)
 //   idle            shell is at its prompt; the prompt line takes input
 //   running         a command is running; keys go straight to it (vim, less, Ctrl+C…)
+import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { agentSignal, hookName } from "./agentEvents";
@@ -39,6 +40,7 @@ import { PromptLine, type AgentStatus } from "./PromptLine";
 import { route, type Mode } from "./router";
 import { attachShellIntegration } from "./shellIntegration";
 import { createTerminal } from "./TerminalView";
+import { welcome } from "./welcome";
 
 /** How long the terminal must be quiet before the app draws into it. */
 const QUIET_MS = 40;
@@ -49,7 +51,10 @@ function logError(err: unknown): void {
 
 export async function startApp(root: HTMLElement): Promise<void> {
   initFontSize();
-  const { launchDir, home } = await appInfo();
+  const [{ launchDir, home }, version] = await Promise.all([
+    appInfo(),
+    getVersion(),
+  ]);
   let cwd = launchDir;
   let commands = new Set<string>();
   let idle = false;
@@ -188,6 +193,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   const session = await createTerminal(pane, {
     beforeSpawn: (term) => {
+      term.write(welcome(version, new Date().getHours()));
       attachShellIntegration(term, {
         promptStart: () => {
           setIdle(true);
