@@ -22,7 +22,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 ### Terminal
 
 - Your real zsh in a PTY, rendered with WebGL, with shell integration (prompt, command and folder tracking) injected without touching your zsh config.
-- **Clickable `ls`:** a header with the folder and counts, then `..`, folders and files, each with a type icon and colour (▸ folder, ≡ doc, ◇ code, ◆ image, ∗ config, ▣ archive, ✱ executable, ↪ symlink; dotfiles dimmed). Click a folder to go into it and list it on a clean screen; click a file to open it in the editor. Pipes, globs and flags like `-t` run the real `ls`.
+- **Clickable `ls`:** a header with the folder and counts, then `..`, folders and files, each with a type icon and colour (▸ folder, ≡ doc, ◇ code, ◆ image, ∗ config, ▣ archive, ✱ executable, ↪ symlink; dotfiles dimmed and listed last). Click a folder to go into it and list it on a clean screen; click a file to open it in the editor. Pipes, globs and flags like `-t` run the real `ls`.
 - **Clickable `diff`:** with no arguments, lists uncommitted files with their git status; click through them one by one.
 - ⌘-click opens web links in your browser.
 - `clear` clears the screen.
