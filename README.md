@@ -1,7 +1,83 @@
-# Tauri + Vanilla TS
+# Agent Terminal
 
-This template should help get you started developing with Tauri in vanilla HTML, CSS and Typescript.
+A macOS terminal with Claude built in. You type everything on one prompt line: shell commands run in your real zsh, built-in commands open a fast editor panel, and plain English goes to Claude.
 
-## Recommended IDE Setup
+Claude is the unmodified `claude` CLI (Claude Code), running in its own pane and signed in with your own Claude account. The app never reads or stores Claude credentials.
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
+
+## Features
+
+### Prompt line
+
+- **One input, three destinations.** Each line is routed to the shell, a built-in or Claude. A badge shows where it will go before you press Enter.
+  - `!cmd` always runs in the shell; `?text` or `@claude text` always goes to Claude.
+  - Known commands, shell builtins and paths (`./x`) go to the shell; other text goes to Claude.
+  - **Ctrl+Space** cycles the mode: auto → shell → agent. `mode shell|agent|auto` sets it.
+- **History:** ↑ / ↓ step through earlier lines, saved per launch folder.
+- **Tab completion** for paths; candidates are listed above the prompt.
+- **Status at a glance:** current folder, a red `✗ code` after a failed command, and Claude's state (`● Claude working…`, `● Claude needs you`).
+- **Interactive programs just work:** while a command runs (vim, less, top, ssh), keys go straight to it; the prompt line comes back when it exits.
+
+### Terminal
+
+- Your real zsh in a PTY, rendered with WebGL, with shell integration (prompt, command and folder tracking) injected without touching your zsh config.
+- **Clickable `ls`:** a header with the folder and counts, then `..`, folders and files, each with a type icon and colour (▸ folder, ≡ doc, ◇ code, ◆ image, ∗ config, ▣ archive, ✱ executable, ↪ symlink; dotfiles dimmed). Click a folder to go into it and list it on a clean screen; click a file to open it in the editor. Pipes, globs and flags like `-t` run the real `ls`.
+- **Clickable `diff`:** with no arguments, lists uncommitted files with their git status; click through them one by one.
+- ⌘-click opens web links in your browser.
+- `clear` clears the screen.
+
+### Editor panel
+
+- `view <file>[:line]` opens it read-only; `edit <file>[:line]` opens it editable. `-f` allows files outside the launch folder. `close` or Esc closes it. The panel is resizable.
+- Syntax highlighting for most languages (loaded on demand); files above 5 MB open without highlighting.
+- **Git change colours:** added and modified lines are tinted, with deletion markers in the gutter, refreshed live as the file changes.
+- **Autosave** 1 second after you stop typing, and before closing, opening another file or switching apps. ⌘S saves at once.
+- **Safe saves:** atomic writes that keep permissions and CRLF line endings, and a refusal to save non-UTF-8 files. If the file changes on disk while you have unsaved edits, a banner offers **Reload** or **Keep mine**.
+- **Markdown** files open rendered, with a **Preview / Edit** switch: tables, task lists, code, local images, links that open in your browser or the editor, and `#anchor` scrolling. The HTML is sanitized.
+- **Paste a screenshot** into a Markdown file: the image is saved next to the file (`image.png`, `image-1.png`, …) and `![alt text](image.png)` is inserted.
+
+### Claude
+
+- **⌘J** shows or hides the Claude pane, starting `claude` on first use. Plain-English lines from the prompt are pasted into it.
+- Claude asks for permission in its own interface. When it does, the pane comes into view and takes the keys.
+- **Edit preview:** when Claude asks to edit a file, the editor shows the proposed change as a diff before you approve.
+- Ctrl+C on an empty prompt interrupts Claude. `clear-agent` restarts the session.
+- `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from Claude's environment, so usage goes to your signed-in account. Hooks are passed with `--settings`, so `~/.claude` is never modified.
+
+### App
+
+- `agent-terminal [folder]` opens a window in that folder (default: the current one). Each window has its own shell and Claude session, all in one running app.
+- ⌘+ / ⌘− / ⌘0 change the text size in every window.
+- Starts in under a second; the app is about 5 MB.
+
+## Install
+
+```bash
+pnpm install
+pnpm tauri build
+rm -rf "/Applications/Agent Terminal.app"
+cp -R "src-tauri/target/release/bundle/macos/Agent Terminal.app" /Applications/
+mkdir -p ~/.local/bin
+ln -sf "$PWD/bin/agent-terminal" ~/.local/bin/agent-terminal   # ~/.local/bin must be on your PATH
+```
+
+The app isn't signed, so the first launch may need right-click → Open. To update, rebuild and repeat the `rm` and `cp` lines.
+
+## Development
+
+Needs Rust, Node, pnpm and the `claude` CLI (signed in).
+
+| Command          | What it does                                                      |
+| ---------------- | ----------------------------------------------------------------- |
+| `pnpm tauri dev` | Runs the app with hot reload                                      |
+| `pnpm check`     | Type check, lint, format check, and the TypeScript and Rust tests |
+| `pnpm format`    | Formats the code with Prettier                                    |
+
+## Not built yet
+
+- Themes, and a settings file (extra `claude` flags, keybindings)
+- Tabs or split panes, and a ⌘K command palette
+- GitButler support: colour changed lines by virtual branch
+- Resuming Claude with `claude --continue`, and a `/usage` button
+- A warning when quitting with unsaved edits
