@@ -1,5 +1,6 @@
 mod agent;
 mod clipboard;
+mod closing;
 mod complete;
 mod cwd;
 mod files;
@@ -16,6 +17,8 @@ mod window;
 use std::ffi::OsString;
 
 use tauri::{Manager, RunEvent, WindowEvent};
+
+use closing::Closing;
 
 use cwd::Dirs;
 pub use hook::HOOK_FLAG;
@@ -43,6 +46,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(PtyManager::default())
         .manage(Watchers::default())
+        .manage(Closing::default())
+        .menu(closing::app_menu)
+        .on_menu_event(closing::on_menu_event)
         .setup(|app| {
             login_path::resolve_in_background();
             let home = app.path().home_dir()?;
@@ -52,16 +58,25 @@ pub fn run() {
             window::open(app.handle(), launch)?;
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::Destroyed = event {
+        .on_window_event(|window, event| match event {
+            // Saves unsaved editor changes first (closing.rs).
+            WindowEvent::CloseRequested { api, .. } => {
+                if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
+                    api.prevent_close();
+                    closing::request_close(&webview);
+                }
+            }
+            WindowEvent::Destroyed => {
                 window.state::<PtyManager>().kill_window(window.label());
                 window.state::<Watchers>().remove(window.label());
                 window.state::<Dirs>().forget(window.label());
             }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             cwd::app_info,
             clipboard::copy_text,
+            closing::close_ready,
             complete::complete_path,
             files::read_file,
             files::write_file,

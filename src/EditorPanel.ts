@@ -108,6 +108,8 @@ export class EditorPanel {
   private lineBreak = "\n";
   /** Set by a close attempt with unsaved edits; the next close discards them. */
   private discardArmed = false;
+  /** Set when closing the window couldn't save the edits; the next window close goes ahead. */
+  private quitArmed = false;
   /** Bumped on every open, so a slow language load can't apply to a newer file. */
   private generation = 0;
   private autosaveTimer: number | undefined;
@@ -220,6 +222,19 @@ export class EditorPanel {
     if (this.banner.hidden) await this.save();
   }
 
+  /**
+   * Called before the window closes: saves unsaved edits. Resolves false (keep the window
+   * open) if they couldn't be saved, warning in the panel; the next call returns true.
+   */
+  async prepareToClose(): Promise<boolean> {
+    if (!this.isDirty || this.quitArmed) return true;
+    await this.flush();
+    if (!this.isDirty) return true;
+    this.quitArmed = true;
+    this.updateNote();
+    return false;
+  }
+
   /** Shows `file`, editable when `editable` (for `edit`), scrolled to `line`. */
   async open(
     file: FileContents,
@@ -270,6 +285,7 @@ export class EditorPanel {
     this.setDisk(file.text);
     this.lineBreak = file.text.includes("\r\n") ? "\r\n" : "\n";
     this.discardArmed = false;
+    this.quitArmed = false;
     this.banner.hidden = true;
     this.element.classList.remove("previewing", "dirty");
     this.element.classList.toggle("editable", editable);
@@ -484,7 +500,10 @@ export class EditorPanel {
   private setDirty(dirty: boolean): void {
     if (dirty === this.isDirty) return;
     this.element.classList.toggle("dirty", dirty);
-    if (!dirty) this.discardArmed = false;
+    if (!dirty) {
+      this.discardArmed = false;
+      this.quitArmed = false;
+    }
     this.updateNote();
   }
 
@@ -492,6 +511,8 @@ export class EditorPanel {
     let note = "";
     if (this.isPreviewing)
       note = "Claude's proposed edit · answer in the Claude pane";
+    else if (this.quitArmed)
+      note = "Not saved: close again to discard, ⌘S to retry";
     else if (this.discardArmed)
       note = "Not saved: Esc again to discard, ⌘S to retry";
     else if (this.diskText === null) note = "⌘S overwrites the file on disk";
@@ -499,7 +520,7 @@ export class EditorPanel {
     this.note.textContent = note;
     this.note.classList.toggle(
       "warning",
-      this.discardArmed || this.diskText === null,
+      this.discardArmed || this.quitArmed || this.diskText === null,
     );
   }
 

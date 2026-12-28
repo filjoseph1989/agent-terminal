@@ -14,6 +14,7 @@ export interface PtyExit {
 const PTY_EXIT_EVENT = "pty-exit";
 const FILE_CHANGED_EVENT = "file-changed";
 const AGENT_HOOK_EVENT = "agent-hook";
+const SAVE_BEFORE_CLOSE_EVENT = "save-before-close";
 
 export interface AppInfo {
   launchDir: string;
@@ -159,6 +160,19 @@ export function watchFile(path: string): Promise<void> {
 
 export function unwatchFile(): Promise<void> {
   return invoke("unwatch_file");
+}
+
+/**
+ * Called when the window is about to close (close button, ⌘W, ⌘Q). The handler must
+ * answer with `closeReady`; until then the window stays open.
+ */
+export function onSaveBeforeClose(handler: () => void): Promise<UnlistenFn> {
+  return getCurrentWebviewWindow().listen(SAVE_BEFORE_CLOSE_EVENT, handler);
+}
+
+/** Answers `onSaveBeforeClose`: close the window, or `keep` it open. */
+export function closeReady(keep: boolean): Promise<void> {
+  return invoke("close_ready", { keep });
 }
 
 /** Called when the watched file or its git state changes. */

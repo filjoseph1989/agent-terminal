@@ -27,6 +27,8 @@ import {
   listDir,
   type DirEntry,
   onAgentHook,
+  closeReady,
+  onSaveBeforeClose,
   onFileChanged,
   readFile,
   saveImage,
@@ -114,6 +116,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onReload: (path) => {
       void openFile({ path, force: true, editable: true });
     },
+  });
+  // Close button, ⌘W and ⌘Q save unsaved edits first; on failure the window stays open.
+  await onSaveBeforeClose(() => {
+    editor
+      .prepareToClose()
+      .catch((err: unknown) => {
+        logError(err);
+        return true;
+      })
+      .then((close) => closeReady(!close))
+      .catch(logError);
   });
   await onFileChanged((path) => {
     // During a preview a change means Claude applied the edit: show the real file.
