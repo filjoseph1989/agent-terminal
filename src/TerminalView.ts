@@ -16,11 +16,19 @@ import {
   type PtyId,
 } from "./ipc";
 
+/** Scrollbar width in px, matching the app's other scrollbars (styles.css). */
+const SCROLLBAR_WIDTH = 6;
+
 const theme: ITheme = {
   background: "#0e1116",
   foreground: "#d6dae0",
   cursor: "#d6dae0",
   selectionBackground: "#3a4250",
+  scrollbarSliderBackground: "#ffffff1f",
+  scrollbarSliderHoverBackground: "#ffffff38",
+  scrollbarSliderActiveBackground: "#ffffff4d",
+  // The ruler sits behind the scrollbar; blend its edge into the background.
+  overviewRulerBorder: "#0e1116",
   black: "#1c2128",
   red: "#f47067",
   green: "#8ddb8c",
@@ -90,6 +98,8 @@ export async function createTerminal(
     cursorBlink: true,
     macOptionIsMeta: true,
     scrollback: 10_000,
+    // xterm sizes its scrollbar from the overview ruler: a thin modern bar.
+    overviewRuler: { width: SCROLLBAR_WIDTH },
     theme,
   });
   const fit = new FitAddon();
