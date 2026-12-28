@@ -39,7 +39,8 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 
 ### Claude
 
-- **⌘J** shows or hides the Claude pane, starting `claude` on first use. Plain-English lines from the prompt are pasted into it.
+- **⌘J** shows or hides the Claude pane, starting `claude` on first use in the folder you are in. Plain-English lines from the prompt are pasted into it.
+- While Claude starts, the pane gets the keys so you can answer its own questions (like "Trust this folder?"); your message is sent once Claude is ready.
 - Claude asks for permission in its own interface. When it does, the pane comes into view and takes the keys.
 - **Edit preview:** when Claude asks to edit a file, the editor shows the proposed change as a diff before you approve.
 - Ctrl+C on an empty prompt interrupts Claude. `clear-agent` restarts the session.

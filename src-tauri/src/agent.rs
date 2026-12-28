@@ -22,7 +22,10 @@ const SETTINGS_FILE: &str = "claude-settings.json";
 /// These would make `claude` bill an API account instead of the signed-in subscription.
 const API_KEY_VARS: [&str; 2] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 /// Hook events the app listens to. Each runs `<app> --hook`, which prints nothing.
-const HOOK_EVENTS: [&str; 4] = [
+/// Hooks only run once the folder is trusted, so the first event (`SessionStart`) also
+/// tells the app that `claude` is past its startup questions and ready for input.
+const HOOK_EVENTS: [&str; 5] = [
+    "SessionStart",
     "UserPromptSubmit",
     "Stop",
     "PermissionRequest",
@@ -54,14 +57,15 @@ fn write_settings(dir: &Path, hook_command: &str) -> Result<std::path::PathBuf, 
     Ok(path)
 }
 
-/// Starts `claude` in the window's folder, inside the user's login shell so their PATH
-/// (nvm, Homebrew…) applies. If `claude` is missing the shell exits with status 127.
+/// Starts `claude` in `cwd` (the shell's current folder; the window's folder if `cwd`
+/// isn't a folder), inside the user's login shell so their PATH (nvm, Homebrew…) applies.
+/// If `claude` is missing the shell exits with status 127.
 #[tauri::command]
 pub fn agent_spawn(
     window: WebviewWindow,
     manager: State<'_, PtyManager>,
     dirs: State<'_, Dirs>,
-    hooks: State<'_, HookServer>,
+    cwd: String,
     cols: u16,
     rows: u16,
     on_data: Channel,
@@ -70,6 +74,9 @@ pub fn agent_spawn(
     let hook_command = format!("{} {HOOK_FLAG}", shell_quote(&exe.to_string_lossy()));
     let cache = window.path().app_cache_dir().map_err(|e| e.to_string())?;
     let settings_path = write_settings(&cache, &hook_command)?;
+    let hooks = window
+        .try_state::<HookServer>()
+        .ok_or("the hook server isn't running, so the app can't follow Claude")?;
 
     let id = manager.allocate_id();
     let shell = CommandBuilder::new_default_prog().get_shell();
@@ -83,7 +90,12 @@ pub fn agent_spawn(
             shell_quote(&settings_path.to_string_lossy())
         ),
     ]);
-    cmd.cwd(dirs.launch(window.label()));
+    let cwd = Path::new(&cwd);
+    if cwd.is_absolute() && cwd.is_dir() {
+        cmd.cwd(cwd);
+    } else {
+        cmd.cwd(dirs.launch(window.label()));
+    }
     for var in API_KEY_VARS {
         cmd.env_remove(var);
     }
