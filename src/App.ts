@@ -308,15 +308,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
       return;
     }
     if (entry.kind === "dir") {
-      const inCwd = entry.path.startsWith(`${cwd}/`);
-      const target =
-        entry.name === "." || entry.name === ".."
-          ? entry.name
-          : inCwd
-            ? entry.path.slice(cwd.length + 1)
-            : entry.path;
+      // The full path, so the click lands exactly there even if our idea of the
+      // current folder were out of date.
       listAfterCd = true;
-      session.send(`cd ${shellQuote(target)}\r`);
+      session.send(`cd -- ${shellQuote(entry.path)}\r`);
     } else if (entry.kind === "other") {
       prompt.notify(
         `${entry.name} isn't a file or folder the editor can open.`,
@@ -464,7 +459,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
         void openFile({ path: file.path, force: true });
       });
     } catch (err) {
-      prompt.notify(String(err), "error");
+      // Usually "not inside a git repository": a hint, not a failure.
+      prompt.notify(String(err));
     }
   }
 
