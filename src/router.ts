@@ -34,6 +34,76 @@ function firstWord(text: string): string {
   return text.split(/\s+/, 1)[0] ?? "";
 }
 
+/** Characters that only make sense to a shell: pipes, quotes, variables, globs… */
+const SHELL_SYNTAX = /[|&;<>$`(){}[\]*"'\\=]/;
+/** Everyday words that show up in requests but rarely as command arguments. */
+const ENGLISH_WORDS: ReadonlySet<string> = new Set([
+  "a",
+  "an",
+  "the",
+  "this",
+  "that",
+  "these",
+  "those",
+  "my",
+  "our",
+  "your",
+  "its",
+  "it",
+  "is",
+  "are",
+  "was",
+  "be",
+  "me",
+  "us",
+  "we",
+  "i",
+  "you",
+  "of",
+  "for",
+  "to",
+  "from",
+  "with",
+  "about",
+  "into",
+  "and",
+  "but",
+  "why",
+  "how",
+  "what",
+  "where",
+  "when",
+  "which",
+  "who",
+  "please",
+  "can",
+  "could",
+  "should",
+  "would",
+  "does",
+]);
+
+/**
+ * True when a line that starts with a command name reads like a request instead,
+ * e.g. "open a pull request of this changes" or "make the button blue": three or more
+ * words, nothing shell-like (syntax, `-flags`, paths), and an everyday English word,
+ * or a question mark at the end.
+ */
+export function looksLikeEnglish(text: string): boolean {
+  const question = text.endsWith("?");
+  const body = question ? text.slice(0, -1) : text;
+  const words = body.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length < 3 || SHELL_SYNTAX.test(body)) return false;
+  const rest = words.slice(1);
+  if (
+    rest.some((w) => w.startsWith("-") || w.includes("/") || w.startsWith("~"))
+  )
+    return false;
+  return (
+    question || rest.some((w) => ENGLISH_WORDS.has(w.replace(/[.,!:]+$/, "")))
+  );
+}
+
 /** Returns where `input` should go, or `null` for an empty line. */
 export function route(input: string, ctx: RouterContext): Route | null {
   const text = input.trim();
@@ -53,12 +123,10 @@ export function route(input: string, ctx: RouterContext): Route | null {
 
   if (ctx.mode !== "auto") return { kind: ctx.mode, text };
 
-  if (
-    ENV_ASSIGNMENT.test(word) ||
-    PATH_LIKE.test(word) ||
-    ctx.isShellCommand(word)
-  ) {
+  if (ENV_ASSIGNMENT.test(word) || PATH_LIKE.test(word))
     return { kind: "shell", text };
-  }
+  // "open a pull request…" starts with a command but is a request for Claude.
+  if (ctx.isShellCommand(word) && !looksLikeEnglish(text))
+    return { kind: "shell", text };
   return { kind: "agent", text };
 }

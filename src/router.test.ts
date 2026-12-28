@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { route, type Mode } from "./router";
+import { looksLikeEnglish, route, type Mode } from "./router";
 
-const commands = new Set(["git", "ls", "cd", "make", "export"]);
+const commands = new Set([
+  "git",
+  "ls",
+  "cd",
+  "make",
+  "export",
+  "open",
+  "npm",
+  "echo",
+]);
 const at = (input: string, mode: Mode = "auto") =>
   route(input, { mode, isShellCommand: (word) => commands.has(word) });
 
@@ -69,5 +78,43 @@ describe("ls", () => {
     expect(route("ls | wc -l", ctx)?.kind).toBe("shell");
     expect(route("lsof -i", ctx)?.kind).toBe("shell");
     expect(route("!ls -la", ctx)?.kind).toBe("shell");
+  });
+});
+
+describe("English that starts with a command name", () => {
+  it("goes to the agent", () => {
+    expect(at("open a pull request of this changes")).toEqual({
+      kind: "agent",
+      text: "open a pull request of this changes",
+    });
+    expect(at("make the button blue")?.kind).toBe("agent");
+    expect(at("git why did the build fail?")?.kind).toBe("agent");
+  });
+
+  it("leaves real commands to the shell", () => {
+    for (const line of [
+      "git status",
+      "open .",
+      "open README.md",
+      "npm run test",
+      "make all install",
+      'git commit -m "fix the bug"',
+      "git log --oneline -5",
+      "open ~/Desktop/the file",
+      "echo $HOME is my home",
+      "ls -la | grep the",
+    ])
+      expect(at(line)?.kind, line).not.toBe("agent");
+  });
+});
+
+describe("looksLikeEnglish", () => {
+  it("needs three words, no shell syntax and an everyday word or a question", () => {
+    expect(looksLikeEnglish("open a pull request")).toBe(true);
+    expect(looksLikeEnglish("open settings")).toBe(false);
+    expect(looksLikeEnglish("git push origin main")).toBe(false);
+    expect(looksLikeEnglish("git push origin main?")).toBe(true);
+    expect(looksLikeEnglish("make it faster, please.")).toBe(true);
+    expect(looksLikeEnglish("cd ../the folder")).toBe(false);
   });
 });

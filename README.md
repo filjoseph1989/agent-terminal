@@ -13,6 +13,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - **One input, three destinations.** Each line is routed to the shell, a built-in or Claude. A badge shows where it will go before you press Enter.
   - `!cmd` always runs in the shell; `?text` or `@claude text` always goes to Claude.
   - Known commands, shell builtins and paths (`./x`) go to the shell; other text goes to Claude.
+  - A sentence that merely starts with a command word ("open a pull request for this", "make the button blue") still goes to Claude: three or more words, nothing shell-like, and everyday English or a `?` at the end.
   - **Ctrl+Space** cycles the mode: auto → shell → agent. `mode shell|agent|auto` sets it.
 - **History:** ↑ / ↓ step through earlier lines, saved per launch folder.
 - **Tab completion** for paths; candidates are listed above the prompt.
