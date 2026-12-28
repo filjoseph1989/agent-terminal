@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DirEntry } from "./ipc";
 import {
   cellWidth,
+  countEntries,
   entryType,
   isHidden,
   label,
@@ -88,6 +89,18 @@ describe("names", () => {
     expect(type("socket", { kind: "other" })).toBe("other");
     expect(type(".bashrc")).toBe("file");
     expect(type("notes")).toBe("file");
+  });
+
+  it("counts folders and files, leaving out ..", () => {
+    expect(
+      countEntries([
+        entry("..", { kind: "dir" }),
+        entry("src", { kind: "dir" }),
+        entry("a.md"),
+        entry("b.md"),
+      ]),
+    ).toBe("1 folder, 2 files");
+    expect(countEntries([])).toBe("0 folders, 0 files");
   });
 
   it("treats dot files as hidden, but not ..", () => {

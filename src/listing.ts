@@ -126,6 +126,17 @@ export function entryType(entry: DirEntry): EntryType {
   return entry.kind === "executable" ? "executable" : "file";
 }
 
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+/** `3 folders, 5 files` (the `..` entry isn't counted). */
+export function countEntries(entries: readonly DirEntry[]): string {
+  const listed = entries.filter((e) => e.name !== "..");
+  const folders = listed.filter((e) => e.kind === "dir").length;
+  return `${plural(folders, "folder")}, ${plural(listed.length - folders, "file")}`;
+}
+
 /** Hidden entries (dot files) are shown dimmed. */
 export function isHidden(entry: DirEntry): boolean {
   return entry.name.startsWith(".") && entry.name !== "..";

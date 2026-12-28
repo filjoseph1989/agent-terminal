@@ -519,3 +519,38 @@ body,
 .cm-line-modified {
   background-color: #e0b85a14;
 }
+
+/* The app's own title bar, under the native window buttons (overlay title bar). */
+.titlebar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  height: 28px;
+  /* Room for the window buttons on the left. */
+  padding: 0 14px 0 78px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, sans-serif;
+  font-size: 12px;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.titlebar-title {
+  color: var(--fg-dim);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.titlebar-info {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--fg-dim);
+  font-family: "JetBrains Mono", Menlo, monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
