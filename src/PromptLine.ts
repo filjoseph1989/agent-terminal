@@ -156,6 +156,7 @@ export class PromptLine {
 
   private submit(): void {
     const line = this.input.value;
+    this.options.history.add(line);
     this.input.value = "";
     this.notify("");
     this.clearHints();
