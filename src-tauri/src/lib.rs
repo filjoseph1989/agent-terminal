@@ -63,6 +63,7 @@ pub fn run() {
             complete::complete_path,
             files::read_file,
             files::write_file,
+            files::save_image,
             listing::list_dir,
             git::git_markers,
             git::git_changed_files,

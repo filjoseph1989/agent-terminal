@@ -48,13 +48,30 @@ function normalize(text: string): string {
   return text.replace(/\r\n?/g, "\n");
 }
 
+/** Edits are saved this long after the last keystroke. */
+const AUTOSAVE_MS = 1000;
+
+/** Files where a pasted image becomes a Markdown image link. */
+const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i;
+
+/** The first image on the clipboard of a paste event, if any. */
+function pastedImage(event: ClipboardEvent): File | null {
+  const files = Array.from(event.clipboardData?.files ?? []);
+  return files.find((file) => file.type.startsWith("image/")) ?? null;
+}
+
 export interface EditorPanelOptions {
   onClose: () => void;
   /**
    * Saves `text` to `path`. `base` is the text the editor last saw on disk; when it is
    * `null` the user chose "Keep mine", so the save may overwrite whatever is there.
    */
-  onSave: (path: string, text: string, base: string | null) => void;
+  onSave: (path: string, text: string, base: string | null) => Promise<void>;
+  /**
+   * Saves an image pasted into the Markdown file at `path`, next to it. Resolves to the
+   * image's file name, or `null` if it couldn't be saved (already reported).
+   */
+  onPasteImage: (path: string, image: File) => Promise<string | null>;
   /** Reloads the file from disk, dropping unsaved edits. */
   onReload: (path: string) => void;
 }
@@ -81,6 +98,11 @@ export class EditorPanel {
   private discardArmed = false;
   /** Bumped on every open, so a slow language load can't apply to a newer file. */
   private generation = 0;
+  private autosaveTimer: number | undefined;
+  /** The save under way, if any; saves run one at a time. */
+  private saving: Promise<void> | null = null;
+  /** The text the save under way is writing, so its own file event isn't a conflict. */
+  private savingText: string | null = null;
 
   constructor(private readonly options: EditorPanelOptions) {
     this.element.className = "editor-panel";
@@ -111,6 +133,7 @@ export class EditorPanel {
       this.diskText = null;
       this.banner.hidden = true;
       this.updateNote();
+      void this.save();
     });
     this.banner.append(message, reload, keep);
 
@@ -119,6 +142,10 @@ export class EditorPanel {
     this.view = new EditorView({
       parent: this.host,
       state: this.createState("", false),
+    });
+    // Switching to another app is a natural moment to have everything on disk.
+    window.addEventListener("blur", () => {
+      void this.flush();
     });
   }
 
@@ -138,6 +165,18 @@ export class EditorPanel {
 
   get isPreviewing(): boolean {
     return this.element.classList.contains("previewing");
+  }
+
+  private get isEditable(): boolean {
+    return this.element.classList.contains("editable");
+  }
+
+  /**
+   * Saves unsaved edits now, unless the conflict banner is waiting for an answer.
+   * Resolves once they're on disk, or the save failed (the edits then stay unsaved).
+   */
+  async flush(): Promise<void> {
+    if (this.banner.hidden) await this.save();
   }
 
   /** Shows `file`, editable when `editable` (for `edit`), scrolled to `line`. */
@@ -225,6 +264,8 @@ export class EditorPanel {
   refresh(file: FileContents, markers: ChangeMarkers | null): void {
     this.plain = file.plain;
     if (this.isDirty) {
+      // Our own save landing; `markSaved` follows when it finishes.
+      if (file.text === this.savingText) return;
       if (this.matchesDoc(normalize(file.text))) {
         // Disk now matches the edits (e.g. saved elsewhere): nothing is unsaved anymore.
         this.markSaved(file.text);
@@ -287,16 +328,25 @@ export class EditorPanel {
   }
 
   /**
-   * Closes the panel. With unsaved edits the first call only warns; a second call (or
-   * `discard`) throws the edits away.
+   * Closes the panel, saving unsaved edits first. If they can't be saved (a conflict or
+   * an error) the first call only warns; a second call (or `discard`) throws them away.
    */
   close({ discard = false }: { discard?: boolean } = {}): void {
     if (!this.isOpen) return;
     if (this.isDirty && !discard && !this.discardArmed) {
-      this.discardArmed = true;
-      this.updateNote();
+      const generation = this.generation;
+      void this.flush().then(() => {
+        if (generation !== this.generation) return;
+        if (this.isDirty) {
+          this.discardArmed = true;
+          this.updateNote();
+        } else {
+          this.close();
+        }
+      });
       return;
     }
+    window.clearTimeout(this.autosaveTimer);
     this.element.hidden = true;
     this.element.classList.remove("previewing", "dirty", "editable");
     this.banner.hidden = true;
@@ -306,11 +356,40 @@ export class EditorPanel {
     this.options.onClose();
   }
 
-  private save(): void {
-    if (!this.openPath || !this.element.classList.contains("editable")) return;
+  /** Saves the edits (⌘S, autosave, closing), after any save already under way. */
+  private async save(): Promise<void> {
+    window.clearTimeout(this.autosaveTimer);
+    while (this.saving) await this.saving;
+    const path = this.openPath;
+    if (!path || !this.isEditable || !this.isDirty) return;
     const { doc } = this.view.state;
     const text = doc.sliceString(0, doc.length, this.lineBreak);
-    this.options.onSave(this.openPath, text, this.diskText);
+    this.savingText = text;
+    this.saving = this.options.onSave(path, text, this.diskText).finally(() => {
+      this.saving = null;
+      this.savingText = null;
+    });
+    await this.saving;
+  }
+
+  private scheduleSave(): void {
+    window.clearTimeout(this.autosaveTimer);
+    this.autosaveTimer = window.setTimeout(() => {
+      void this.flush();
+    }, AUTOSAVE_MS);
+  }
+
+  /** Saves a pasted image next to the Markdown file and links it at the cursor. */
+  private async pasteImage(image: File): Promise<void> {
+    const path = this.openPath;
+    if (!path) return;
+    const generation = this.generation;
+    const name = await this.options.onPasteImage(path, image);
+    if (!name || generation !== this.generation) return;
+    this.view.dispatch(
+      this.view.state.replaceSelection(`![alt text](${name})`),
+    );
+    this.view.focus();
   }
 
   private setDirty(dirty: boolean): void {
@@ -325,7 +404,7 @@ export class EditorPanel {
     if (this.isPreviewing)
       note = "Claude's proposed edit · answer in the Claude pane";
     else if (this.discardArmed)
-      note = "Unsaved edits: Esc again to discard, ⌘S to save";
+      note = "Not saved: Esc again to discard, ⌘S to retry";
     else if (this.diskText === null) note = "⌘S overwrites the file on disk";
     else if (this.plain) note = "large file: highlighting off";
     this.note.textContent = note;
@@ -369,7 +448,7 @@ export class EditorPanel {
           key: "Mod-s",
           preventDefault: true,
           run: () => {
-            this.save();
+            void this.save();
             return true;
           },
         },
@@ -386,7 +465,18 @@ export class EditorPanel {
             this.setDirty(
               this.diskText === null || !this.matchesDoc(this.diskLines),
             );
+            if (this.isDirty) this.scheduleSave();
           }
+        }),
+        EditorView.domEventHandlers({
+          paste: (event) => {
+            const image = pastedImage(event);
+            if (!image || !MARKDOWN_FILE.test(this.openPath ?? ""))
+              return false;
+            event.preventDefault();
+            void this.pasteImage(image);
+            return true;
+          },
         }),
       );
     }
