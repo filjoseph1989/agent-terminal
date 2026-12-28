@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { DirEntry } from "./ipc";
-import { cellWidth, label, parseLs, safeName, sortEntries } from "./listing";
+import {
+  cellWidth,
+  entryType,
+  isHidden,
+  label,
+  parseLs,
+  safeName,
+  sortEntries,
+} from "./listing";
 
 const entry = (name: string, extra: Partial<DirEntry> = {}): DirEntry => ({
   name,
@@ -42,11 +50,48 @@ describe("names", () => {
     expect(safeName("evil\u001b]0;x\u0007")).toBe("evil?]0;x?");
   });
 
-  it("puts .. first, then sorts case-insensitively with numbers in order", () => {
-    const names = sortEntries(
-      ["b", "A", "file10", "..", ".env", "file2"].map((n) => entry(n)),
-    ).map((e) => e.name);
-    expect(names).toEqual(["..", ".env", "A", "b", "file2", "file10"]);
+  it("puts .. first, then folders, then files, each sorted like Finder", () => {
+    const names = sortEntries([
+      ...["b", "A", "file10", "..", ".env", "file2"].map((n) => entry(n)),
+      entry("src", { kind: "dir" }),
+      entry("App", { kind: "dir" }),
+    ]).map((e) => e.name);
+    expect(names).toEqual([
+      "..",
+      "App",
+      "src",
+      ".env",
+      "A",
+      "b",
+      "file2",
+      "file10",
+    ]);
+  });
+
+  it("types entries for their icon", () => {
+    const type = (name: string, extra: Partial<DirEntry> = {}): string =>
+      entryType(entry(name, extra));
+    expect(type("..", { kind: "dir" })).toBe("parent");
+    expect(type("src", { kind: "dir" })).toBe("dir");
+    expect(type("link.md", { symlink: true })).toBe("symlink");
+    expect(type("Screenshot.PNG")).toBe("image");
+    expect(type("README.md")).toBe("doc");
+    expect(type("main.rs")).toBe("code");
+    expect(type("pnpm-lock.yaml")).toBe("config");
+    expect(type("Makefile")).toBe("config");
+    expect(type(".env.local")).toBe("config");
+    expect(type("build.zip")).toBe("archive");
+    expect(type("run", { kind: "executable" })).toBe("executable");
+    expect(type("deploy.sh", { kind: "executable" })).toBe("code");
+    expect(type("socket", { kind: "other" })).toBe("other");
+    expect(type(".bashrc")).toBe("file");
+    expect(type("notes")).toBe("file");
+  });
+
+  it("treats dot files as hidden, but not ..", () => {
+    expect(isHidden(entry(".git"))).toBe(true);
+    expect(isHidden(entry(".."))).toBe(false);
+    expect(isHidden(entry("a.txt"))).toBe(false);
   });
 
   it("counts wide characters as two cells", () => {
