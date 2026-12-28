@@ -201,6 +201,11 @@ export function agentSpawn(
   return invoke<PtyId>("agent_spawn", { cwd, cols, rows, onData: channel });
 }
 
+/** Puts `text` on the clipboard. */
+export function copyText(text: string): Promise<void> {
+  return invoke("copy_text", { text });
+}
+
 export function ptyKill(id: PtyId): Promise<void> {
   return invoke("pty_kill", { id });
 }

@@ -43,3 +43,18 @@ export function resolvePath(dir: string, path: string): string {
   }
   return `/${parts.join("/")}`;
 }
+
+/** `to` written relative to the folder `from` (both absolute), e.g. `../lib/a.ts`. */
+export function relativePath(from: string, to: string): string {
+  const base = resolvePath(from, ".").split("/").filter(Boolean);
+  const target = resolvePath(from, to).split("/").filter(Boolean);
+  let shared = 0;
+  while (
+    shared < base.length &&
+    shared < target.length &&
+    base[shared] === target[shared]
+  )
+    shared += 1;
+  const up = base.slice(shared).map(() => "..");
+  return [...up, ...target.slice(shared)].join("/") || ".";
+}

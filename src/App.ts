@@ -36,6 +36,7 @@ import {
 import { createLayout } from "./layout";
 import { displayPath, shellQuote } from "./paths";
 import { editRequest, propose, type EditRequest } from "./proposedEdit";
+import { showPathMenu } from "./pathMenu";
 import { PromptLine, type AgentStatus } from "./PromptLine";
 import { route, type Mode } from "./router";
 import { attachShellIntegration } from "./shellIntegration";
@@ -244,6 +245,28 @@ export async function startApp(root: HTMLElement): Promise<void> {
   });
   const { term } = session;
   const fileList = new FileList(term);
+
+  // Right-click on a name in an `ls` or `diff` list: copy-path menu. Elsewhere the
+  // usual menu shows.
+  pane.addEventListener(
+    "contextmenu",
+    (event) => {
+      const path = fileList.hoveredPath;
+      if (!path) return;
+      event.preventDefault();
+      showPathMenu(
+        path,
+        cwd,
+        (text) => {
+          prompt.notify(`Copied ${text}`);
+        },
+        (err) => {
+          prompt.notify(String(err), "error");
+        },
+      ).catch(logError);
+    },
+    { capture: true },
+  );
 
   function setIdle(value: boolean): void {
     idle = value;
