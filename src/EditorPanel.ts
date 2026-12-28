@@ -23,6 +23,13 @@ import {
 
 import { changeMarkers, setChangeMarkers } from "./changeMarkers";
 import type { ChangeMarkers, FileContents } from "./ipc";
+import {
+  findHeading,
+  linkTarget,
+  MARKDOWN_FILE,
+  renderMarkdown,
+  type LinkTarget,
+} from "./markdown";
 
 const theme = EditorView.theme(
   {
@@ -51,9 +58,6 @@ function normalize(text: string): string {
 /** Edits are saved this long after the last keystroke. */
 const AUTOSAVE_MS = 1000;
 
-/** Files where a pasted image becomes a Markdown image link. */
-const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i;
-
 /** The first image on the clipboard of a paste event, if any. */
 function pastedImage(event: ClipboardEvent): File | null {
   const files = Array.from(event.clipboardData?.files ?? []);
@@ -72,6 +76,8 @@ export interface EditorPanelOptions {
    * image's file name, or `null` if it couldn't be saved (already reported).
    */
   onPasteImage: (path: string, image: File) => Promise<string | null>;
+  /** A click on a web or file link in a rendered Markdown file. */
+  onOpenLink: (target: Exclude<LinkTarget, { kind: "anchor" }>) => void;
   /** Reloads the file from disk, dropping unsaved edits. */
   onReload: (path: string) => void;
 }
@@ -81,6 +87,12 @@ export class EditorPanel {
   private readonly title = document.createElement("span");
   private readonly note = document.createElement("span");
   private readonly host = document.createElement("div");
+  /** The rendered view of a Markdown file, shown instead of the editor. */
+  private readonly rendered = document.createElement("article");
+  private readonly viewSwitch = document.createElement("div");
+  private readonly previewButton = document.createElement("button");
+  private readonly editButton = document.createElement("button");
+  private rendering = false;
   private readonly banner = document.createElement("div");
   private readonly language = new Compartment();
   /** Holds the diff view while previewing a proposed edit. */
@@ -120,7 +132,21 @@ export class EditorPanel {
     close.addEventListener("click", () => {
       this.close();
     });
-    header.append(this.title, this.note, close);
+    this.viewSwitch.className = "editor-switch";
+    this.viewSwitch.setAttribute("role", "group");
+    this.viewSwitch.ariaLabel = "View";
+    for (const [button, label, render] of [
+      [this.previewButton, "Preview", true],
+      [this.editButton, "Edit", false],
+    ] as const) {
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("click", () => {
+        this.setRendering(render);
+      });
+    }
+    this.viewSwitch.append(this.previewButton, this.editButton);
+    header.append(this.title, this.viewSwitch, this.note, close);
 
     this.banner.className = "editor-banner";
     this.banner.hidden = true;
@@ -138,7 +164,16 @@ export class EditorPanel {
     this.banner.append(message, reload, keep);
 
     this.host.className = "editor-host";
-    this.element.append(header, this.banner, this.host);
+    this.rendered.className = "markdown-body";
+    this.rendered.tabIndex = -1;
+    this.rendered.hidden = true;
+    this.rendered.addEventListener("click", (event) => {
+      this.onRenderedClick(event);
+    });
+    this.rendered.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") this.close();
+    });
+    this.element.append(header, this.banner, this.host, this.rendered);
     this.view = new EditorView({
       parent: this.host,
       state: this.createState("", false),
@@ -167,6 +202,12 @@ export class EditorPanel {
     return this.element.classList.contains("previewing");
   }
 
+  /** The open file's folder, for resolving its relative links. */
+  private get folder(): string {
+    const path = this.openPath ?? "";
+    return path.slice(0, path.lastIndexOf("/")) || "/";
+  }
+
   private get isEditable(): boolean {
     return this.element.classList.contains("editable");
   }
@@ -188,7 +229,11 @@ export class EditorPanel {
     const generation = this.show(file, file.text, editable);
     this.view.dispatch({ effects: setChangeMarkers.of(markers) });
     this.scrollToLine(line ?? 1);
-    if (editable) this.view.focus();
+    // Markdown opens rendered, unless a line was asked for (that's about the source).
+    const markdown = MARKDOWN_FILE.test(file.path);
+    this.viewSwitch.hidden = !markdown;
+    this.editButton.textContent = editable ? "Edit" : "Source";
+    this.setRendering(markdown && line === undefined);
     await this.loadLanguage(file, generation);
   }
 
@@ -198,6 +243,8 @@ export class EditorPanel {
    */
   async preview(current: FileContents, proposed: string): Promise<void> {
     const generation = this.show(current, proposed, false);
+    this.viewSwitch.hidden = true;
+    this.setRendering(false);
     this.element.classList.add("previewing");
     this.updateNote();
     this.view.dispatch({
@@ -294,6 +341,7 @@ export class EditorPanel {
           this.view.scrollDOM.scrollTop = scrollTop;
         },
       });
+      if (this.rendering) this.render();
     }
     this.updateNote();
   }
@@ -347,6 +395,10 @@ export class EditorPanel {
       return;
     }
     window.clearTimeout(this.autosaveTimer);
+    this.rendering = false;
+    this.rendered.hidden = true;
+    this.rendered.replaceChildren();
+    this.host.hidden = false;
     this.element.hidden = true;
     this.element.classList.remove("previewing", "dirty", "editable");
     this.banner.hidden = true;
@@ -377,6 +429,43 @@ export class EditorPanel {
     this.autosaveTimer = window.setTimeout(() => {
       void this.flush();
     }, AUTOSAVE_MS);
+  }
+
+  /** Shows the rendered Markdown (`true`) or the editor (`false`). */
+  private setRendering(rendering: boolean): void {
+    this.rendering = rendering;
+    this.rendered.hidden = !rendering;
+    this.host.hidden = rendering;
+    this.previewButton.ariaPressed = String(rendering);
+    this.editButton.ariaPressed = String(!rendering);
+    if (rendering) {
+      this.render();
+      this.rendered.focus();
+    } else if (this.isOpen) {
+      // CodeMirror can't measure while hidden.
+      this.view.requestMeasure();
+      if (this.isEditable) this.view.focus();
+    }
+  }
+
+  /** Renders the editor's current text, unsaved edits included, keeping the scroll. */
+  private render(): void {
+    const { doc } = this.view.state;
+    const scrollTop = this.rendered.scrollTop;
+    this.rendered.replaceChildren(renderMarkdown(doc.toString(), this.folder));
+    this.rendered.scrollTop = scrollTop;
+  }
+
+  /** Links in rendered Markdown never navigate the app's page; the app opens them. */
+  private onRenderedClick(event: MouseEvent): void {
+    const link =
+      event.target instanceof Element ? event.target.closest("a[href]") : null;
+    if (!link) return;
+    event.preventDefault();
+    const target = linkTarget(link.getAttribute("href") ?? "", this.folder);
+    if (target?.kind === "anchor")
+      findHeading(this.rendered, target.id)?.scrollIntoView();
+    else if (target) this.options.onOpenLink(target);
   }
 
   /** Saves a pasted image next to the Markdown file and links it at the cursor. */
