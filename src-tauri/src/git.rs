@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Serialize;
+use tauri::State;
 
+use crate::cwd::{self, Dirs};
 use crate::login_path;
 
 /// 1-based line numbers of uncommitted changes, compared with `HEAD`.
@@ -158,9 +160,17 @@ pub async fn git_markers(path: String) -> Option<ChangeMarkers> {
 
 /// Uncommitted files in the repository containing `cwd`.
 #[tauri::command]
-pub async fn git_changed_files(cwd: String) -> Result<Vec<ChangedFile>, String> {
+pub async fn git_changed_files(
+    cwd: String,
+    dirs: State<'_, Dirs>,
+) -> Result<Vec<ChangedFile>, String> {
     let dir = Path::new(&cwd);
-    let not_a_repo = || format!("{cwd}: not inside a git repository");
+    let not_a_repo = || {
+        format!(
+            "{} isn't inside a git repository. Go into a project folder to see its changes.",
+            cwd::display(dir, &dirs.home)
+        )
+    };
     let root = git(dir, &["rev-parse", "--show-toplevel"]).ok_or_else(not_a_repo)?;
     let root = PathBuf::from(root.trim());
     let status = git(&root, &["status", "--porcelain=v1", "-z"]).ok_or_else(not_a_repo)?;

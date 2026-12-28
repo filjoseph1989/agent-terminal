@@ -67,7 +67,10 @@ export class FileList {
             },
             text: row.title,
             decorations: { pointerCursor: true, underline: true },
-            activate: row.activate,
+            // The terminal may keep a link from a list that was since cleared; ignore it.
+            activate: () => {
+              if (!row.marker.isDisposed) row.activate();
+            },
           },
         ]);
       },
