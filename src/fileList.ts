@@ -44,17 +44,6 @@ const STYLES: Readonly<
 };
 const INDENT = "  ";
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
-/** `3 folders, 5 files` (the `..` entry isn't counted). */
-function counts(entries: readonly DirEntry[]): string {
-  const listed = entries.filter((e) => e.name !== "..");
-  const folders = listed.filter((e) => e.kind === "dir").length;
-  return `${plural(folders, "folder")}, ${plural(listed.length - folders, "file")}`;
-}
-
 /** True when git reports the file as deleted, so there is nothing to open. */
 function isDeleted(file: ChangedFile): boolean {
   return file.status.includes("D");
@@ -113,23 +102,24 @@ export class FileList {
   /**
    * Writes `command` and its listings after the shell's prompt, then draws the prompt
    * again. The shell's cursor column is unchanged, so its line editor keeps working.
-   * `here` is how to show the current folder (the `.` target) in a listing's header.
+   * Like `ls`, several listings are each labelled with their target.
    */
   showListings(
     command: string,
     listings: readonly Listing[],
-    here: string,
     onOpen: (entry: DirEntry) => void,
   ): void {
     this.begin(command);
+    const labelled = listings.length > 1;
     listings.forEach((listing, index) => {
-      if (index > 0) this.line("");
-      const where = listing.target === "." ? here : safeName(listing.target);
+      if (labelled) {
+        if (index > 0) this.line("");
+        this.line(`${DIM}${safeName(listing.target)}:${RESET}`);
+      }
       if (listing.error) {
         this.line(`${RED}ls: ${safeName(listing.error)}${RESET}`);
         return;
       }
-      this.line(`${DIM}${where} · ${counts(listing.entries)}${RESET}`);
       for (const entry of sortEntries(listing.entries)) {
         const name = label(entry);
         const style = STYLES[entryType(entry)];

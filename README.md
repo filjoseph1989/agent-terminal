@@ -22,7 +22,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 ### Terminal
 
 - Your real zsh in a PTY, rendered with WebGL, with shell integration (prompt, command and folder tracking) injected without touching your zsh config.
-- **Clickable `ls`:** a header with the folder and counts, then `..`, folders and files, each with a type icon and colour (▸ folder, ≡ doc, ◇ code, ◆ image, ∗ config, ▣ archive, ✱ executable, ↪ symlink; dotfiles dimmed and listed last). Each list replaces the previous one on a clean screen. Click a folder to go into it and list it; click a file to open it in the editor. Pipes, globs and flags like `-t` run the real `ls`.
+- **Clickable `ls`:** `..`, folders and files, each with a type icon and colour (▸ folder, ≡ doc, ◇ code, ◆ image, ∗ config, ▣ archive, ✱ executable, ↪ symlink; dotfiles dimmed and listed last). Each list replaces the previous one on a clean screen. Click a folder to go into it and list it; click a file to open it in the editor. Pipes, globs and flags like `-t` run the real `ls`.
 - **Clickable `diff`:** with no arguments, lists uncommitted files with their git status; click through them one by one.
 - ⌘-click opens web links in your browser.
 - `clear` clears the screen.
@@ -49,6 +49,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 ### App
 
 - `agent-terminal [folder]` opens a window in that folder (default: the current one). Each window has its own shell and Claude session, all in one running app.
+- The title bar shows the current folder on the right, with its folder and file counts after `ls`.
 - Each new window opens with a short welcome: a greeting for the time of day, the version and a few tips.
 - ⌘+ / ⌘− / ⌘0 change the text size in every window.
 - Starts in under a second; the app is about 5 MB.

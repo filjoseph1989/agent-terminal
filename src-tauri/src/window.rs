@@ -28,12 +28,18 @@ pub fn open(app: &AppHandle, launch: PathBuf) -> tauri::Result<()> {
     // Recorded before the page loads, because the page asks for it at startup.
     dirs.set_launch(&label, launch);
 
-    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::default())
+    let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::default())
         .title(title)
         .inner_size(1100.0, 720.0)
         .min_inner_size(480.0, 320.0)
-        .background_color(BACKGROUND)
-        .build();
+        .background_color(BACKGROUND);
+    // The page draws its own title bar (titleBar.ts) under the native window buttons; the
+    // title above is still used by Mission Control and the Window menu.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    let window = builder.build();
     if window.is_err() {
         dirs.forget(&label);
     }

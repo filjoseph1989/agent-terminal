@@ -1,5 +1,7 @@
 // Window layout:
-//   ┌──────────── main ────────────┬─┬── side panel ──┐
+//   ┌─────────────────────────────────────────────────┐
+//   │ header (title bar), full width                  │
+//   ├──────────── main ────────────┬─┬── side panel ──┤
 //   │ terminal                     │ │ editor         │
 //   ├──────────────────────────────┤ │                │
 //   │ bottom pane (Claude)         │ │                │
@@ -22,6 +24,8 @@ export interface Layout {
   attachSide: (panel: HTMLElement) => void;
   /** Puts `pane` at the bottom of the main column. */
   attachBottom: (pane: HTMLElement) => void;
+  /** Puts `header` above everything, across the whole window. */
+  attachHeader: (header: HTMLElement) => void;
   /** Puts `footer` below everything, across the whole window. */
   attachFooter: (footer: HTMLElement) => void;
 }
@@ -92,6 +96,9 @@ export function createLayout(root: HTMLElement): Layout {
         ),
       );
       body.append(handle, panel);
+    },
+    attachHeader: (header) => {
+      root.prepend(header);
     },
     attachFooter: (footer) => {
       root.append(footer);

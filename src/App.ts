@@ -13,7 +13,7 @@ import { AgentPane } from "./AgentPane";
 import { runBuiltin, type ViewRequest } from "./builtins";
 import { EditorPanel } from "./EditorPanel";
 import { FileList } from "./fileList";
-import type { LsRequest } from "./listing";
+import { countEntries, type LsRequest } from "./listing";
 import { fontSize, initFontSize, nextFontSize, setFontSize } from "./fontSize";
 import { History } from "./history";
 import {
@@ -40,6 +40,7 @@ import { PromptLine, type AgentStatus } from "./PromptLine";
 import { route, type Mode } from "./router";
 import { attachShellIntegration } from "./shellIntegration";
 import { createTerminal } from "./TerminalView";
+import { TitleBar } from "./titleBar";
 import { welcome } from "./welcome";
 
 /** How long the terminal must be quiet before the app draws into it. */
@@ -165,12 +166,19 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   });
 
-  prompt.setCwd(displayPath(cwd, home));
+  const titleBar = new TitleBar("Agent Terminal");
+  /** Shows the current folder in the prompt line and the title bar. */
+  const showCwd = (): void => {
+    prompt.setCwd(displayPath(cwd, home));
+    titleBar.setInfo(displayPath(cwd, home));
+  };
+  showCwd();
   prompt.hide();
   const layout = createLayout(root);
   layout.main.append(pane);
   layout.attachBottom(agent.element);
   layout.attachSide(editor.element);
+  layout.attachHeader(titleBar.element);
   layout.attachFooter(prompt.element);
 
   // App shortcuts, caught before the terminals and editor see them:
@@ -216,8 +224,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
           prompt.setExitCode(code);
         },
         cwd: (path) => {
+          // Reported after every command; only a real change clears the title bar's counts.
+          if (path === cwd) return;
           cwd = path;
-          prompt.setCwd(displayPath(path, home));
+          showCwd();
         },
         commands: (names) => {
           commands = new Set(names);
@@ -324,12 +334,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
       // A command may have started meanwhile; never write into its output.
       if (!idle) return;
       term.clear();
-      fileList.showListings(
-        command,
-        listings,
-        displayPath(cwd, home),
-        openEntry,
-      );
+      const [only] = listings;
+      if (listings.length === 1 && only?.target === "." && !only.error)
+        titleBar.setInfo(
+          `${displayPath(cwd, home)} · ${countEntries(only.entries)}`,
+        );
+      fileList.showListings(command, listings, openEntry);
     } catch (err) {
       prompt.notify(`ls: ${String(err)}`, "error");
     }
