@@ -1,7 +1,7 @@
 //! Reading and saving files for the editor panel.
 
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -205,6 +205,91 @@ pub async fn write_file(
     write(path, &text, base.as_deref(), &dirs.home)
 }
 
+/// Image types a paste may save, by file extension.
+const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "gif", "webp"];
+/// Pasted images get the first free name of `image.png`, `image-1.png`, `image-2.png`, …
+const MAX_IMAGE_NAMES: usize = 1000;
+
+/// Decodes `%XX` escapes (as `encodeURIComponent` writes them). `None` if malformed.
+fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Writes `bytes` into `dir` under the first free image name and returns that name.
+/// Never overwrites: each name is claimed with an exclusive create.
+fn save_image_in(dir: &Path, extension: &str, bytes: &[u8]) -> io::Result<String> {
+    for n in 0..MAX_IMAGE_NAMES {
+        let name = match n {
+            0 => format!("image.{extension}"),
+            n => format!("image-{n}.{extension}"),
+        };
+        let path = dir.join(&name);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                let written = file.write_all(bytes).and_then(|()| file.sync_all());
+                if written.is_err() {
+                    let _ = fs::remove_file(&path);
+                }
+                return written.map(|()| name);
+            }
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "too many image files in this folder",
+    ))
+}
+
+/// Saves an image pasted into the editor next to the open file. The body is the raw
+/// image; the `x-doc` header is the file's absolute path (percent-encoded) and `x-ext`
+/// the image type. Returns the new image's file name.
+#[tauri::command]
+pub async fn save_image(request: tauri::ipc::Request<'_>) -> Result<String, FileError> {
+    let invalid = |what: &str| FileError::new(FileErrorKind::Io, format!("paste: {what}"));
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .and_then(percent_decode)
+    };
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(invalid("expected raw image bytes"));
+    };
+    if bytes.is_empty() || bytes.len() as u64 > MAX_BYTES {
+        return Err(invalid("the image is empty or too large"));
+    }
+    let extension = header("x-ext")
+        .filter(|ext| IMAGE_EXTENSIONS.contains(&ext.as_str()))
+        .ok_or_else(|| invalid("unsupported image type"))?;
+    let doc = header("x-doc")
+        .map(PathBuf::from)
+        .filter(|doc| doc.is_absolute())
+        .ok_or_else(|| invalid("missing file path"))?;
+    let dir = doc.parent().ok_or_else(|| invalid("missing file path"))?;
+    save_image_in(dir, &extension, bytes).map_err(|err| {
+        FileError::new(
+            FileErrorKind::Io,
+            format!("Couldn't save the pasted image: {err}"),
+        )
+    })
+}
+
 /// Reads a text file for the editor panel. `path` is relative to the shell's `cwd`.
 /// Async so a slow disk can't freeze the UI.
 #[tauri::command]
@@ -319,6 +404,33 @@ mod tests {
         // Without a base ("keep mine"), it overwrites.
         write(&file, "mine", None, &home).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
+    }
+
+    #[test]
+    fn decodes_percent_escapes() {
+        assert_eq!(
+            percent_decode("%2FUsers%2Ffil%2Fmy%20notes.md").as_deref(),
+            Some("/Users/fil/my notes.md")
+        );
+        assert_eq!(percent_decode("caf%C3%A9").as_deref(), Some("café"));
+        assert_eq!(percent_decode("bad%2"), None);
+        assert_eq!(percent_decode("bad%zz"), None);
+    }
+
+    #[test]
+    fn saves_pasted_images_under_free_names() {
+        let (_, project) = fixture("images");
+        assert_eq!(save_image_in(&project, "png", b"one").unwrap(), "image.png");
+        assert_eq!(
+            save_image_in(&project, "png", b"two").unwrap(),
+            "image-1.png"
+        );
+        assert_eq!(
+            save_image_in(&project, "jpg", b"three").unwrap(),
+            "image.jpg"
+        );
+        assert_eq!(fs::read(project.join("image.png")).unwrap(), b"one");
+        assert_eq!(fs::read(project.join("image-1.png")).unwrap(), b"two");
     }
 
     #[test]

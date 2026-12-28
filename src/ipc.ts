@@ -81,6 +81,27 @@ export function writeFile(
   return invoke("write_file", { path, text, base });
 }
 
+/** File extensions for the image types a paste may save. */
+const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+};
+
+/**
+ * Saves a pasted `image` next to `doc` (an absolute path) as `image.png`, `image-1.png`,
+ * … and resolves to the chosen file name. Rejects with a {@link FileError}.
+ */
+export async function saveImage(doc: string, image: Blob): Promise<string> {
+  const ext = IMAGE_EXTENSIONS[image.type];
+  if (!ext) throw new Error(`can't paste ${image.type || "this"} images`);
+  const bytes = new Uint8Array(await image.arrayBuffer());
+  return invoke<string>("save_image", bytes, {
+    headers: { "x-doc": encodeURIComponent(doc), "x-ext": ext },
+  });
+}
+
 export interface DirEntry {
   name: string;
   /** Absolute path through the folder as typed (symlinks kept). */

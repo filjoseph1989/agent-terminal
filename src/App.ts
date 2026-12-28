@@ -25,6 +25,7 @@ import {
   onAgentHook,
   onFileChanged,
   readFile,
+  saveImage,
   writeFile,
   unwatchFile,
   watchFile,
@@ -84,8 +85,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
       unwatchFile().catch(logError);
       if (idle) prompt.focus();
     },
-    onSave: (path, text, base) => {
-      void saveFile(path, text, base);
+    onSave: (path, text, base) => saveFile(path, text, base),
+    onPasteImage: async (path, image) => {
+      try {
+        return await saveImage(path, image);
+      } catch (err) {
+        prompt.notify(
+          `Image not pasted: ${isFileError(err) ? err.message : String(err)}`,
+          "error",
+        );
+        return null;
+      }
     },
     onReload: (path) => {
       void openFile({ path, force: true, editable: true });
@@ -341,9 +351,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
     try {
       const file = await readFile(cwd, path, force);
       // Reload (same file) is the one way to drop unsaved edits without closing.
+      if (file.path !== editor.path) await editor.flush();
       if (editor.isDirty && file.path !== editor.path) {
         prompt.notify(
-          "The editor has unsaved edits. Save (⌘S) or close (Esc twice) first.",
+          "The editor has edits that couldn't be saved. Retry ⌘S or close (Esc twice) first.",
           "error",
         );
         return;
@@ -393,6 +404,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   /** Opens Claude's proposed edit in the editor while Claude waits for permission. */
   async function previewEdit(request: EditRequest): Promise<void> {
     // Never replace the user's unsaved edits; Claude's prompt still shows the change.
+    await editor.flush();
     if (editor.isDirty) {
       prompt.notify(
         "Claude wants to edit a file, but the editor has unsaved edits: no preview.",
