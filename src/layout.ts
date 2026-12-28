@@ -3,8 +3,9 @@
 //   │ terminal                     │ │ editor         │
 //   ├──────────────────────────────┤ │                │
 //   │ bottom pane (Claude)         │ │                │
-//   │ prompt line                  │ │                │
-//   └──────────────────────────────┴─┴────────────────┘
+//   ├──────────────────────────────┴─┴────────────────┤
+//   │ footer (prompt line), full width                │
+//   └─────────────────────────────────────────────────┘
 // Both extra panes have a draggable divider that shows only while the pane does.
 // Sizes are saved in localStorage.
 
@@ -15,12 +16,14 @@ const MIN_SIDE = 260;
 const MIN_MAIN = 320;
 
 export interface Layout {
-  /** Left column, for the terminal and prompt line. */
+  /** Left column, for the terminal. */
   main: HTMLElement;
-  /** Puts `panel` on the right of everything. */
+  /** Puts `panel` on the right of the main column. */
   attachSide: (panel: HTMLElement) => void;
-  /** Puts `pane` in the main column, just above `before`. */
-  attachBottom: (pane: HTMLElement, before: HTMLElement) => void;
+  /** Puts `pane` at the bottom of the main column. */
+  attachBottom: (pane: HTMLElement) => void;
+  /** Puts `footer` below everything, across the whole window. */
+  attachFooter: (footer: HTMLElement) => void;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -71,23 +74,29 @@ function divider(
 
 export function createLayout(root: HTMLElement): Layout {
   root.classList.add("layout");
+  const body = document.createElement("div");
+  body.className = "layout-body";
   const main = document.createElement("div");
   main.className = "layout-main";
-  root.append(main);
+  body.append(main);
+  root.append(body);
 
   return {
     main,
     attachSide: (panel) => {
       const handle = divider(panel, "vertical", SIDE_KEY, (event) =>
         clamp(
-          root.clientWidth - event.clientX,
+          body.clientWidth - event.clientX,
           MIN_SIDE,
-          root.clientWidth - MIN_MAIN,
+          body.clientWidth - MIN_MAIN,
         ),
       );
-      root.append(handle, panel);
+      body.append(handle, panel);
     },
-    attachBottom: (pane, before) => {
+    attachFooter: (footer) => {
+      root.append(footer);
+    },
+    attachBottom: (pane) => {
       const handle = divider(pane, "horizontal", BOTTOM_KEY, (event) =>
         clamp(
           pane.getBoundingClientRect().bottom - event.clientY,
@@ -95,8 +104,7 @@ export function createLayout(root: HTMLElement): Layout {
           main.clientHeight - MIN_PANE,
         ),
       );
-      main.insertBefore(pane, before);
-      main.insertBefore(handle, pane);
+      main.append(handle, pane);
     },
   };
 }

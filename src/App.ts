@@ -159,9 +159,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
   prompt.setCwd(displayPath(cwd, home));
   prompt.hide();
   const layout = createLayout(root);
-  layout.main.append(pane, prompt.element);
-  layout.attachBottom(agent.element, prompt.element);
+  layout.main.append(pane);
+  layout.attachBottom(agent.element);
   layout.attachSide(editor.element);
+  layout.attachFooter(prompt.element);
 
   // App shortcuts, caught before the terminals and editor see them:
   // Cmd+J shows or hides the Claude pane (starting it on first use); Cmd +/−/0 sets text size.

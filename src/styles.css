@@ -29,6 +29,13 @@ body,
 
 .layout {
   display: flex;
+  flex-direction: column;
+}
+
+.layout-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 
 .layout-main {
@@ -383,6 +390,7 @@ body,
 }
 
 .prompt {
+  flex: none;
   border-top: 1px solid var(--border);
   background: var(--bg-raised);
   padding: 6px 10px 8px;
