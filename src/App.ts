@@ -22,6 +22,7 @@ import {
   type FileContents,
   gitChangedFiles,
   gitMarkers,
+  hasClaudeSession,
   isFileError,
   listDir,
   type DirEntry,
@@ -127,6 +128,20 @@ export async function startApp(root: HTMLElement): Promise<void> {
   };
   const agent = new AgentPane(
     () => cwd,
+    async (dir) => {
+      // Nothing to continue: start new without asking.
+      if (!(await hasClaudeSession(dir).catch(() => false))) return false;
+      // The prompt line is hidden while a command runs; continue, the usual choice.
+      if (!idle) return true;
+      const answer = await prompt.choose(
+        "Claude has an earlier session in this folder.",
+        [
+          { label: "Continue last session", key: "Enter", keyLabel: "⏎" },
+          { label: "New session", key: "n", keyLabel: "N" },
+        ],
+      );
+      return answer === 0;
+    },
     () => {
       setAgentStatus("off");
     },

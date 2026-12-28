@@ -28,13 +28,17 @@ export class AgentPane {
   readonly element = document.createElement("section");
   private running: Running | null = null;
   private starting: Promise<Running> | null = null;
+  /** Set by `restart`: the next start is a new session, without asking. */
+  private startNew = false;
 
   /**
-   * `cwd` gives the folder to start `claude` in. `onExit` runs when `claude` ends; the
-   * next `ask` starts a fresh session.
+   * `cwd` gives the folder to start `claude` in, and `chooseResume` decides whether to
+   * continue the last session there (it may ask the user). `onExit` runs when `claude`
+   * ends; the next `ask` starts it again.
    */
   constructor(
     private readonly cwd: () => string,
+    private readonly chooseResume: (cwd: string) => Promise<boolean>,
     private readonly onExit: () => void,
   ) {
     this.element.className = "agent-pane";
@@ -108,9 +112,10 @@ export class AgentPane {
     this.running?.session.send(ESCAPE);
   }
 
-  /** Ends the session and starts a fresh one. */
+  /** Ends the session and starts a new one. */
   async restart(): Promise<void> {
     this.stop();
+    this.startNew = true;
     await this.open();
   }
 
@@ -134,6 +139,9 @@ export class AgentPane {
   }
 
   private async start(): Promise<Running> {
+    const cwd = this.cwd();
+    const resume = this.startNew ? false : await this.chooseResume(cwd);
+    this.startNew = false;
     this.element.replaceChildren();
     const host = document.createElement("div");
     host.className = "agent-terminal";
@@ -165,7 +173,8 @@ export class AgentPane {
     };
 
     const session = await createTerminal(host, {
-      spawn: (cols, rows, onData) => agentSpawn(this.cwd(), cols, rows, onData),
+      spawn: (cols, rows, onData) =>
+        agentSpawn({ cwd, resume }, cols, rows, onData),
       onExit: (code) => {
         resolveReady();
         if (state.session) handleExit(state.session, code);

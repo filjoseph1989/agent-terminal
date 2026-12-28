@@ -18,6 +18,20 @@ export interface PromptLineOptions {
 
 export type AgentStatus = "off" | "idle" | "working" | "waiting";
 
+/** One answer to {@link PromptLine.choose}: its button text and the key that picks it. */
+export interface Choice {
+  label: string;
+  /** A `KeyboardEvent.key`, e.g. `Enter` or `n` (letters match either case). */
+  key: string;
+  /** How the key is shown on the button, e.g. `⏎` or `N`. */
+  keyLabel: string;
+}
+
+interface PendingChoice {
+  choices: readonly Choice[];
+  resolve: (index: number) => void;
+}
+
 const AGENT_LABELS: Readonly<Record<AgentStatus, string>> = {
   off: "",
   idle: "",
@@ -45,6 +59,8 @@ export class PromptLine {
   readonly element = element("div", "prompt");
   private readonly notice = element("div", "prompt-notice");
   private readonly hints = element("div", "prompt-hints");
+  private readonly choiceBar = element("div", "prompt-choice");
+  private pendingChoice: PendingChoice | null = null;
   private readonly cwd = element("span", "prompt-cwd");
   private readonly status = element("span", "prompt-status");
   private readonly badge = element("span", "prompt-badge");
@@ -64,7 +80,8 @@ export class PromptLine {
       caret,
       this.input,
     );
-    this.element.append(this.notice, this.hints, row);
+    this.choiceBar.hidden = true;
+    this.element.append(this.notice, this.hints, this.choiceBar, row);
 
     Object.assign(this.input, {
       type: "text",
@@ -129,6 +146,7 @@ export class PromptLine {
 
   /** Types `text` at the cursor, e.g. a key pressed while the terminal had focus. */
   insert(text: string): void {
+    if (this.pendingChoice) return;
     this.input.setRangeText(
       text,
       this.input.selectionStart ?? 0,
@@ -138,7 +156,52 @@ export class PromptLine {
     this.updateBadge();
   }
 
+  /**
+   * Asks `question` above the input; resolves to the index of the answer picked by
+   * click or key. Other keys are held back until then.
+   */
+  choose(question: string, choices: readonly Choice[]): Promise<number> {
+    this.pendingChoice?.resolve(0);
+    const text = element("span", "prompt-choice-question");
+    text.textContent = question;
+    const buttons = choices.map((choice, index) => {
+      const button = element("button", "prompt-choice-button");
+      button.type = "button";
+      const key = element("kbd", "prompt-choice-key");
+      key.textContent = choice.keyLabel;
+      button.append(choice.label, key);
+      button.addEventListener("click", () => {
+        this.pick(index);
+      });
+      return button;
+    });
+    this.choiceBar.replaceChildren(text, ...buttons);
+    this.choiceBar.hidden = false;
+    this.focus();
+    return new Promise((resolve) => {
+      this.pendingChoice = { choices, resolve };
+    });
+  }
+
+  private pick(index: number): void {
+    const pending = this.pendingChoice;
+    if (!pending) return;
+    this.pendingChoice = null;
+    this.choiceBar.hidden = true;
+    this.choiceBar.replaceChildren();
+    pending.resolve(index);
+  }
+
   private onKeyDown(event: KeyboardEvent): void {
+    if (this.pendingChoice) {
+      const key = event.key.toLowerCase();
+      const index = this.pendingChoice.choices.findIndex(
+        (choice) => choice.key.toLowerCase() === key,
+      );
+      if (index >= 0) this.pick(index);
+      event.preventDefault();
+      return;
+    }
     const { key, ctrlKey } = event;
     if (key === "Enter") this.submit();
     else if (key === "ArrowUp")

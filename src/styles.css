@@ -437,6 +437,45 @@ body,
   white-space: pre-wrap;
 }
 
+.prompt-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+}
+
+.prompt-choice[hidden] {
+  display: none;
+}
+
+.prompt-choice-question {
+  color: var(--purple);
+}
+
+.prompt-choice-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.prompt-choice-button:hover {
+  border-color: var(--fg-dim);
+}
+
+.prompt-choice-key {
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 11px;
+}
+
 .prompt-notice[data-tone="error"] {
   color: var(--red);
 }
