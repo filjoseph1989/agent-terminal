@@ -98,6 +98,8 @@ export async function createTerminal(
     cursorBlink: true,
     macOptionIsMeta: true,
     scrollback: 10_000,
+    // Decorations (the `ls` icons) are still a proposed xterm API.
+    allowProposedApi: true,
     // xterm sizes its scrollbar from the overview ruler: a thin modern bar.
     overviewRuler: { width: SCROLLBAR_WIDTH },
     theme,
