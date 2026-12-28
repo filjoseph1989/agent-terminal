@@ -20,6 +20,31 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Thin scrollbars everywhere (editor, Markdown view, lists); the terminals set theirs
+   in TerminalView.ts. */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: #ffffff1f;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #ffffff38;
+}
+
+.xterm .xterm-scrollable-element > .scrollbar > .slider {
+  border-radius: 3px;
+}
+
 html,
 body,
 #app {
