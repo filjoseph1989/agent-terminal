@@ -44,7 +44,8 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - While Claude starts, the pane gets the keys so you can answer its own questions (like "Trust this folder?"); your message is sent once Claude is ready.
 - Claude asks for permission in its own interface. When it does, the pane comes into view and takes the keys.
 - **Edit preview:** when Claude asks to edit a file, the editor shows the proposed change as a diff before you approve.
-- Ctrl+C on an empty prompt interrupts Claude. `clear-agent` restarts the session.
+- **Continue or start new:** if the folder has an earlier Claude session, the prompt line asks whether to continue it (Enter, `claude --continue`) or start a new one (N). With no earlier session, Claude just starts.
+- Ctrl+C on an empty prompt interrupts Claude. `clear-agent` always starts a new session.
 - `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from Claude's environment, so usage goes to your signed-in account. Hooks are passed with `--settings`, so `~/.claude` is never modified.
 
 ### App
@@ -83,5 +84,5 @@ Needs Rust, Node, pnpm and the `claude` CLI (signed in).
 - Themes, and a settings file (extra `claude` flags, keybindings)
 - Tabs or split panes, and a ⌘K command palette
 - GitButler support: colour changed lines by virtual branch
-- Resuming Claude with `claude --continue`, and a `/usage` button
+- A `/usage` button
 - A warning when quitting with unsaved edits

@@ -185,12 +185,20 @@ export function ptySpawn(
   return invoke<PtyId>("pty_spawn", { cols, rows, onData: channel });
 }
 
-/**
- * Starts `claude` in the agent pane, in the folder `cwd`. Output arrives as raw bytes
- * on `onData`.
- */
+/** Whether Claude Code has an earlier session in the folder `cwd` to continue. */
+export function hasClaudeSession(cwd: string): Promise<boolean> {
+  return invoke<boolean>("has_claude_session", { cwd });
+}
+
+/** How to start `claude`: in which folder, and whether to continue its last session. */
+export interface AgentStart {
+  cwd: string;
+  resume: boolean;
+}
+
+/** Starts `claude` in the agent pane. Output arrives as raw bytes on `onData`. */
 export function agentSpawn(
-  cwd: string,
+  start: AgentStart,
   cols: number,
   rows: number,
   onData: (data: Uint8Array) => void,
@@ -198,7 +206,7 @@ export function agentSpawn(
   const channel = new Channel<ArrayBuffer>((buffer) => {
     onData(new Uint8Array(buffer));
   });
-  return invoke<PtyId>("agent_spawn", { cwd, cols, rows, onData: channel });
+  return invoke<PtyId>("agent_spawn", { start, cols, rows, onData: channel });
 }
 
 /** Puts `text` on the clipboard. */

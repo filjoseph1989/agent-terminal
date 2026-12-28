@@ -74,6 +74,7 @@ pub fn run() {
             pty::pty_resize,
             pty::pty_kill,
             agent::agent_spawn,
+            agent::has_claude_session,
             watch::watch_file,
             watch::unwatch_file,
         ])

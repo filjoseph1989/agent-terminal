@@ -6,9 +6,10 @@
 //! the environment so usage goes to the signed-in account.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use portable_pty::CommandBuilder;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::ipc::Channel;
 use tauri::{Manager, State, WebviewWindow};
@@ -57,15 +58,58 @@ fn write_settings(dir: &Path, hook_command: &str) -> Result<std::path::PathBuf, 
     Ok(path)
 }
 
-/// Starts `claude` in `cwd` (the shell's current folder; the window's folder if `cwd`
-/// isn't a folder), inside the user's login shell so their PATH (nvm, Homebrew…) applies.
-/// If `claude` is missing the shell exits with status 127.
+/// The folder Claude Code keeps a project's sessions in: the path with every character
+/// other than a letter or digit turned into `-` (`/Users/me/my.app` → `-Users-me-my-app`).
+fn sessions_dir(config: &Path, project: &Path) -> PathBuf {
+    let name: String = project
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    config.join("projects").join(name)
+}
+
+/// Whether `dir` holds a session transcript (`*.jsonl`). Only file names are looked at.
+fn has_session_file(dir: &Path) -> bool {
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.path().extension().is_some_and(|ext| ext == "jsonl"))
+    })
+}
+
+/// Whether Claude Code has an earlier session for the folder `cwd`, so
+/// `claude --continue` has something to continue. Reads only folder listings, never
+/// session contents or credentials.
+#[tauri::command]
+pub fn has_claude_session(cwd: String, dirs: State<'_, Dirs>) -> bool {
+    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| dirs.home.join(".claude"));
+    // `claude` names the folder after its real working directory, symlinks resolved.
+    let Ok(project) = fs::canonicalize(&cwd) else {
+        return false;
+    };
+    has_session_file(&sessions_dir(&config, &project))
+}
+
+/// How to start `claude`: in which folder, and whether to continue the last session there.
+#[derive(Deserialize)]
+pub struct AgentStart {
+    cwd: String,
+    resume: bool,
+}
+
+/// Starts `claude` in `start.cwd` (the shell's current folder; the window's folder if it
+/// isn't a folder), with `--continue` when `start.resume`, inside the user's login shell
+/// so their PATH (nvm, Homebrew…) applies. If `claude` is missing the shell exits with
+/// status 127.
 #[tauri::command]
 pub fn agent_spawn(
     window: WebviewWindow,
     manager: State<'_, PtyManager>,
     dirs: State<'_, Dirs>,
-    cwd: String,
+    start: AgentStart,
     cols: u16,
     rows: u16,
     on_data: Channel,
@@ -85,12 +129,13 @@ pub fn agent_spawn(
     cmd.args([
         "-lic",
         &format!(
-            "unset {}; exec claude --settings {}",
+            "unset {}; exec claude{} --settings {}",
             API_KEY_VARS.join(" "),
+            if start.resume { " --continue" } else { "" },
             shell_quote(&settings_path.to_string_lossy())
         ),
     ]);
-    let cwd = Path::new(&cwd);
+    let cwd = Path::new(&start.cwd);
     if cwd.is_absolute() && cwd.is_dir() {
         cmd.cwd(cwd);
     } else {
@@ -116,6 +161,20 @@ mod tests {
             "'/Applications/Agent Terminal.app'"
         );
         assert_eq!(shell_quote("it's"), r"'it'\''s'");
+    }
+
+    #[test]
+    fn finds_sessions_by_claude_folder_name() {
+        let base = std::env::temp_dir().join("agent-terminal-sessions");
+        let _ = fs::remove_dir_all(&base);
+        let project = Path::new("/Users/me/my.app");
+        let dir = sessions_dir(&base, project);
+        assert!(dir.ends_with("projects/-Users-me-my-app"));
+        assert!(!has_session_file(&dir));
+        fs::create_dir_all(dir.join("memory")).unwrap();
+        assert!(!has_session_file(&dir));
+        fs::write(dir.join("abc.jsonl"), "").unwrap();
+        assert!(has_session_file(&dir));
     }
 
     #[test]
