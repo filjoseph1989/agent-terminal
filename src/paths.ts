@@ -32,3 +32,14 @@ export function commonPrefix(items: readonly string[]): string {
   }
   return prefix;
 }
+
+/** `path` resolved against the folder `dir`, with `.` and `..` removed (lexically). */
+export function resolvePath(dir: string, path: string): string {
+  const parts: string[] = [];
+  const full = path.startsWith("/") ? path : `${dir}/${path}`;
+  for (const part of full.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  return `/${parts.join("/")}`;
+}

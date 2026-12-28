@@ -5,6 +5,8 @@
 //                   prompt, or when the shell has no integration)
 //   idle            shell is at its prompt; the prompt line takes input
 //   running         a command is running; keys go straight to it (vim, less, Ctrl+C…)
+import { openUrl } from "@tauri-apps/plugin-opener";
+
 import { agentSignal, hookName } from "./agentEvents";
 import { AgentPane } from "./AgentPane";
 import { runBuiltin, type ViewRequest } from "./builtins";
@@ -86,6 +88,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
       if (idle) prompt.focus();
     },
     onSave: (path, text, base) => saveFile(path, text, base),
+    onOpenLink: (target) => {
+      if (target.kind === "web") openUrl(target.url).catch(logError);
+      else void openFile({ path: target.path, force: true, editable: true });
+    },
     onPasteImage: async (path, image) => {
       try {
         return await saveImage(path, image);

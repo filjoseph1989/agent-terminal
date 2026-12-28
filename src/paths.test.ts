@@ -5,6 +5,7 @@ import {
   displayPath,
   escapeSpaces,
   lastToken,
+  resolvePath,
   shellQuote,
   unescapeSpaces,
 } from "./paths";
@@ -44,5 +45,14 @@ describe("shellQuote", () => {
     expect(shellQuote("My Folder")).toBe("'My Folder'");
     expect(shellQuote("it's")).toBe("'it'\\''s'");
     expect(shellQuote("$(rm -rf ~)")).toBe("'$(rm -rf ~)'");
+  });
+});
+
+describe("resolvePath", () => {
+  it("joins and removes . and .. lexically", () => {
+    expect(resolvePath("/a/b", "c.png")).toBe("/a/b/c.png");
+    expect(resolvePath("/a/b", "./x/../c.png")).toBe("/a/b/c.png");
+    expect(resolvePath("/a/b", "../../../c")).toBe("/c");
+    expect(resolvePath("/a/b", "/etc//hosts")).toBe("/etc/hosts");
   });
 });
