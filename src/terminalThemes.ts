@@ -62,3 +62,14 @@ const light: ITheme = {
 };
 
 export const TERMINAL_THEMES: Readonly<Record<Theme, ITheme>> = { dark, light };
+
+/**
+ * The file open in the editor, marked in an `ls` or `diff` list: a band in the theme's
+ * accent tint with the name in the accent (styles.css `--accent`). `#RRGGBB` only.
+ */
+export const OPEN_FILE_COLORS: Readonly<
+  Record<Theme, { background: string; foreground: string }>
+> = {
+  dark: { background: "#18283b", foreground: "#6cb6ff" },
+  light: { background: "#fdeadb", foreground: "#c2410c" },
+};

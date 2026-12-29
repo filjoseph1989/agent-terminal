@@ -681,20 +681,6 @@ body,
 }
 
 .ls-icon.dim {
-  opacity: 0.55;
-}
-
-/* Catppuccin file icons drawn over the `ls` list's icon cells (fileList.ts). */
-.ls-icon {
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 1px 0;
-  box-sizing: border-box;
-  object-fit: contain;
-}
-
-.ls-icon.dim {
   opacity: 0.5;
 }
 
