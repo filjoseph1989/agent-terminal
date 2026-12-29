@@ -12,8 +12,8 @@ use crate::cwd::{self, Dirs};
 const APP_NAME: &str = "Agent Terminal";
 /// Labels are `main-1`, `main-2`…; `capabilities/default.json` grants `main-*`.
 const LABEL_PREFIX: &str = "main-";
-/// Matches `--bg` in styles.css, so a new window doesn't flash white.
-const BACKGROUND: Color = Color(0x0e, 0x11, 0x16, 0xff);
+/// Matches `--canvas` (dark theme) in styles.css, so a new window doesn't flash white.
+const BACKGROUND: Color = Color(0x1b, 0x20, 0x29, 0xff);
 
 static NEXT_WINDOW: AtomicU32 = AtomicU32::new(1);
 
