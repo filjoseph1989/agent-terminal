@@ -64,9 +64,10 @@ export class FileList {
   /** Paths of the file open in the editor (as clicked, and symlinks resolved). */
   private openPaths: ReadonlySet<string> = new Set();
   private openMarks: IDecoration[] = [];
+  private readonly stopAppearance: () => void;
 
   constructor(private readonly term: Terminal) {
-    onAppearance(() => {
+    this.stopAppearance = onAppearance(() => {
       this.markOpen();
     });
     term.registerLinkProvider({
@@ -109,6 +110,11 @@ export class FileList {
   setOpenPaths(paths: readonly string[]): void {
     this.openPaths = new Set(paths);
     this.markOpen();
+  }
+
+  /** Stops following theme changes; call before disposing the terminal. */
+  dispose(): void {
+    this.stopAppearance();
   }
 
   /** Full path of the list entry under the mouse, if any. */

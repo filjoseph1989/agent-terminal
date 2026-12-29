@@ -1,6 +1,7 @@
-// Connects the terminal, the shell integration and the prompt line.
+// Connects the split panes' terminals, the shell integration and the prompt line.
 //
-// States:
+// The prompt line, editor and Claude pane are shared; they act on the active pane.
+// Each pane's states:
 //   starting / raw  prompt line hidden, keys go straight to the shell (before the first
 //                   prompt, or when the shell has no integration)
 //   idle            shell is at its prompt; the prompt line takes input
@@ -13,7 +14,6 @@ import { AgentPane, StartCancelled } from "./AgentPane";
 import { runBuiltin, type ViewRequest } from "./builtins";
 import { CommandPalette, type PaletteItem } from "./CommandPalette";
 import { EditorPanel } from "./EditorPanel";
-import { FileList } from "./fileList";
 import { countEntries, type LsRequest } from "./listing";
 import { setAppearance } from "./appearance";
 import {
@@ -40,6 +40,8 @@ import {
   type DirEntry,
   onAgentHook,
   closeReady,
+  closeWindow,
+  onClosePane,
   onSaveBeforeClose,
   onFileChanged,
   readFile,
@@ -54,13 +56,11 @@ import { editRequest, propose, type EditRequest } from "./proposedEdit";
 import { showPathMenu } from "./pathMenu";
 import { CANCELLED, PromptLine, type AgentStatus } from "./PromptLine";
 import { isPlainCd, route, type Mode } from "./router";
-import { attachShellIntegration } from "./shellIntegration";
-import { createTerminal } from "./TerminalView";
+import { ARROW_DIRECTIONS, neighbor, type Direction } from "./paneNavigation";
+import { ShellPane, type ShellPaneEvents } from "./ShellPane";
+import { SplitView, type SplitDirection } from "./splitView";
 import { TitleBar } from "./titleBar";
 import { welcome } from "./welcome";
-
-/** How long the terminal must be quiet before the app draws into it. */
-const QUIET_MS = 40;
 
 function logError(err: unknown): void {
   console.error(err);
@@ -72,15 +72,6 @@ export async function startApp(root: HTMLElement): Promise<void> {
     appInfo(),
     getVersion(),
   ]);
-  let cwd = launchDir;
-  let commands = new Set<string>();
-  let idle = false;
-  /** Set by a folder click or a plain `cd`: list the folder once `cd` has succeeded. */
-  let listAfterCd = false;
-  let lastOutputAt = 0;
-
-  const pane = document.createElement("div");
-  pane.className = "terminal-pane";
   const recentFiles = new RecentFiles(localStorage, `recent:${launchDir}`);
   // Settings apply before the terminals and editor are made, so they start in the
   // right theme and font; problems are reported once the prompt line exists.
@@ -94,12 +85,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }
   const palette = new CommandPalette();
 
-  const isShellCommand = (word: string): boolean => commands.has(word);
+  const isShellCommand = (word: string): boolean => active.commands.has(word);
   const prompt = new PromptLine({
     history: new History(localStorage, `history:${launchDir}`),
     preview: (line, mode) =>
       route(line, { mode, isShellCommand })?.kind ?? null,
-    complete: (token) => completePath(cwd, token),
+    complete: (token) => completePath(active.cwd, token),
     onSubmit: (line, mode) => {
       submit(line, mode);
     },
@@ -118,9 +109,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
   const editor = new EditorPanel({
     onClose: () => {
       previewPath = null;
-      fileList.setOpenPaths([]);
+      setOpenPaths([]);
       unwatchFile().catch(logError);
-      if (idle) prompt.focus();
+      if (active.idle) prompt.focus();
     },
     onSave: (path, text, base) => saveFile(path, text, base),
     onOpenLink: (target) => {
@@ -165,12 +156,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
     prompt.setAgentStatus(status);
   };
   const agent = new AgentPane(
-    () => cwd,
+    () => active.cwd,
     async (dir) => {
       // Nothing to continue: start new without asking.
       if (!(await hasClaudeSession(dir).catch(() => false))) return false;
       // The prompt line is hidden while a command runs; continue, the usual choice.
-      if (!idle) return true;
+      if (!active.idle) return true;
       const answer = await prompt.choose(
         "Claude has an earlier session in this folder.",
         [
@@ -183,7 +174,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     },
     () => {
       setAgentStatus("off");
-      if (idle && !agent.isVisible) prompt.focus();
+      if (active.idle && !agent.isVisible) prompt.focus();
     },
   );
   await onAgentHook(({ ptyId, event }) => {
@@ -217,7 +208,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
         break;
       case "idle":
         setAgentStatus("idle");
-        if (idle) prompt.focus();
+        if (active.idle) prompt.focus();
         break;
     }
   });
@@ -225,12 +216,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
   const titleBar = new TitleBar("Agent Terminal");
   /** Shows the current folder in the title bar. */
   const showCwd = (): void => {
-    titleBar.setInfo(displayPath(cwd, home));
+    titleBar.setInfo(displayPath(active.cwd, home));
   };
-  showCwd();
   prompt.hide();
   const layout = createLayout(root);
-  layout.main.append(pane);
   layout.attachBottom(agent.element);
   layout.attachSide(editor.element);
   layout.attachHeader(titleBar.element);
@@ -241,11 +230,31 @@ export async function startApp(root: HTMLElement): Promise<void> {
   root.append(palette.element);
 
   // App shortcuts, caught before the terminals and editor see them:
-  // Cmd+J shows or hides the Claude pane (starting it on first use); Cmd +/−/0 sets text size.
+  // Cmd+J shows or hides the Claude pane (starting it on first use); Cmd +/−/0 sets text
+  // size; Cmd+D / Cmd+Shift+D split the active pane; Cmd+Option+arrows move between panes.
   window.addEventListener(
     "keydown",
     (event) => {
-      if (!event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!event.metaKey || event.ctrlKey) return;
+      if (event.altKey) {
+        const direction = ARROW_DIRECTIONS[event.key];
+        if (!direction) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const pane = paneTo(active, direction);
+        if (pane) activate(pane);
+        return;
+      }
+      // Not in the editor, where Cmd+D selects the next match.
+      if (
+        event.code === "KeyD" &&
+        !editor.element.contains(document.activeElement)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        void splitPane(event.shiftKey ? "down" : "right");
+        return;
+      }
       if (event.key === ",") {
         event.preventDefault();
         openSettings();
@@ -271,61 +280,65 @@ export async function startApp(root: HTMLElement): Promise<void> {
     { capture: true },
   );
 
-  const session = await createTerminal(pane, {
-    beforeSpawn: (term) => {
-      term.write(welcome(version, new Date().getHours()));
-      attachShellIntegration(term, {
-        promptStart: () => {
-          setIdle(true);
-          // After a folder click or a plain `cd`, list the new folder once the prompt has drawn.
-          if (listAfterCd) {
-            listAfterCd = false;
-            whenQuiet(() => {
-              void listFiles({ targets: [] }, "ls");
-            });
-          }
-        },
-        commandStart: () => {
-          setIdle(false);
-        },
-        commandDone: (code) => {
-          prompt.setExitCode(code);
-          // A failed `cd` (no such folder) leaves the error on screen instead of a list.
-          if (code) listAfterCd = false;
-        },
-        cwd: (path) => {
-          // Reported after every command; only a real change clears the title bar's counts.
-          if (path === cwd) return;
-          cwd = path;
-          showCwd();
-        },
-        commands: (names) => {
-          commands = new Set(names);
-        },
-      });
-    },
-    onOutput: () => {
-      lastOutputAt = performance.now();
-    },
-    onExit: () => {
-      idle = false;
-      prompt.hide();
-    },
-  });
-  const { term } = session;
-  const fileList = new FileList(term);
+  /** Files open in the editor, marked in every pane's lists. */
+  let openPaths: string[] = [];
+  const setOpenPaths = (paths: string[]): void => {
+    openPaths = paths;
+    for (const pane of panes) pane.fileList.setOpenPaths(paths);
+  };
 
-  // Right-click on a name in an `ls` or `diff` list: copy-path menu. Elsewhere the
-  // usual menu shows.
-  pane.addEventListener(
-    "contextmenu",
-    (event) => {
-      const path = fileList.hoveredPath;
+  const paneEvents: ShellPaneEvents = {
+    promptStart: (pane) => {
+      setIdle(pane, true);
+      // After a folder click or a plain `cd`, list the new folder once the prompt has drawn.
+      if (pane.listAfterCd) {
+        pane.listAfterCd = false;
+        pane.whenQuiet(() => {
+          void listFiles(pane, { targets: [] }, "ls");
+        });
+      }
+    },
+    commandStart: (pane) => {
+      setIdle(pane, false);
+    },
+    commandDone: (pane, code) => {
+      if (pane === active) prompt.setExitCode(code);
+      // A failed `cd` (no such folder) leaves the error on screen instead of a list.
+      if (code) pane.listAfterCd = false;
+    },
+    cwdChanged: (pane) => {
+      if (pane === active) showCwd();
+    },
+    exit: (pane) => {
+      // `exit` in one of several panes closes it; the last one stays to show the exit.
+      if (panes.length > 1 && panes.includes(pane)) closePane(pane);
+      else if (pane === active) prompt.hide();
+    },
+    focus: (pane) => {
+      activate(pane);
+    },
+    key: (pane, event) => {
+      // While idle, typing into the terminal area moves to the prompt line. Cmd
+      // shortcuts (copy, select all) still reach the terminal.
+      if (!pane.idle || event.type !== "keydown" || event.metaKey) return true;
+      activate(pane);
+      prompt.focus();
+      if (event.key.length === 1 && !event.ctrlKey && !event.altKey) {
+        // The browser would type this key again into the now-focused prompt ("ls" → "lls").
+        event.preventDefault();
+        prompt.insert(event.key);
+      }
+      return false;
+    },
+    contextMenu: (pane, event) => {
+      // Right-click on a name in an `ls` or `diff` list: copy-path menu. Elsewhere the
+      // usual menu shows.
+      const path = pane.fileList.hoveredPath;
       if (!path) return;
       event.preventDefault();
       showPathMenu(
         path,
-        cwd,
+        pane.cwd,
         (text) => {
           prompt.notify(`Copied ${text}`);
         },
@@ -334,49 +347,116 @@ export async function startApp(root: HTMLElement): Promise<void> {
         },
       ).catch(logError);
     },
-    { capture: true },
-  );
+  };
 
-  function setIdle(value: boolean): void {
-    idle = value;
-    term.options.disableStdin = value;
-    if (value) {
+  /** Every pane, in creation order; `active` is the one the prompt line types into. */
+  const panes: ShellPane[] = [];
+  let splits: SplitView | undefined;
+  let active = await ShellPane.create(
+    launchDir,
+    paneEvents,
+    (element) => {
+      splits = new SplitView(element);
+      layout.main.prepend(splits.element);
+    },
+    welcome(version, new Date().getHours()),
+  );
+  panes.push(active);
+  active.element.classList.add("active");
+  showCwd();
+  await onClosePane(() => {
+    if (panes.length > 1) closePane(active);
+    else closeWindow().catch(logError);
+  });
+
+  function setIdle(pane: ShellPane, value: boolean): void {
+    pane.setIdle(value);
+    if (pane === active) syncPrompt();
+  }
+
+  /** Shows the prompt line when the active pane is at its prompt, else gives it the keys. */
+  function syncPrompt(): void {
+    if (active.idle) {
       prompt.show();
       prompt.focus();
     } else {
       prompt.hide();
-      term.focus();
+      active.term.focus();
     }
   }
 
-  // While idle, typing into the terminal area moves to the prompt line. Cmd shortcuts
-  // (copy, select all) still reach the terminal.
-  term.attachCustomKeyEventHandler((event) => {
-    if (!idle || event.type !== "keydown" || event.metaKey) return true;
-    prompt.focus();
-    if (event.key.length === 1 && !event.ctrlKey && !event.altKey) {
-      // The browser would type this key again into the now-focused prompt ("ls" → "lls").
-      event.preventDefault();
-      prompt.insert(event.key);
+  /** Makes `pane` the one the prompt line, title bar and shortcuts act on. */
+  function activate(pane: ShellPane): void {
+    if (pane === active) return;
+    active.element.classList.remove("active");
+    active = pane;
+    pane.element.classList.add("active");
+    showCwd();
+    prompt.setExitCode(pane.exitCode);
+    syncPrompt();
+  }
+
+  /** ⌘D / ⌘⇧D: a new shell beside the active pane, in the active pane's folder. */
+  async function splitPane(direction: SplitDirection): Promise<void> {
+    const from = active;
+    try {
+      const pane = await ShellPane.create(from.cwd, paneEvents, (element) => {
+        splits?.split(from.element, element, direction);
+      });
+      panes.push(pane);
+      splits?.element.classList.add("multi");
+      pane.fileList.setOpenPaths(openPaths);
+      activate(pane);
+    } catch (err) {
+      prompt.notify(`Could not open a pane: ${String(err)}`, "error");
     }
-    return false;
-  });
+  }
+
+  /** ⌘W or `exit`: stops the pane's shell and gives its space to a neighbour. */
+  function closePane(pane: ShellPane): void {
+    const index = panes.indexOf(pane);
+    if (index < 0 || panes.length < 2) return;
+    // The pane that takes its place: the one beside it on screen, if any.
+    const next =
+      (["left", "up", "right", "down"] as const)
+        .map((direction) => paneTo(pane, direction))
+        .find((found) => found !== null) ?? panes[index === 0 ? 1 : index - 1];
+    splits?.remove(pane.element);
+    pane.dispose();
+    panes.splice(index, 1);
+    if (panes.length === 1) splits?.element.classList.remove("multi");
+    if (pane === active && next) {
+      active = next;
+      next.element.classList.add("active");
+      showCwd();
+      prompt.setExitCode(next.exitCode);
+      syncPrompt();
+    }
+  }
+
+  /** The pane next to `from` on screen in `direction`, if any. */
+  function paneTo(from: ShellPane, direction: Direction): ShellPane | null {
+    const boxes = panes.map((pane) => pane.element.getBoundingClientRect());
+    const index = neighbor(boxes, panes.indexOf(from), direction);
+    return index === null ? null : (panes[index] ?? null);
+  }
 
   function submit(line: string, mode: Mode): void {
     const target = route(line, { mode, isShellCommand });
+    const pane = active;
     if (!target) {
-      session.send("\r");
+      pane.send("\r");
       return;
     }
     switch (target.kind) {
       case "shell":
-        listAfterCd = isPlainCd(target.text);
-        session.send(`${target.text}\r`);
+        pane.listAfterCd = isPlainCd(target.text);
+        pane.send(`${target.text}\r`);
         break;
       case "builtin":
         runBuiltin(target.text, {
           clearScreen: () => {
-            term.clear();
+            pane.term.clear();
           },
           getMode: () => prompt.currentMode,
           setMode: (next) => {
@@ -389,17 +469,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
             editor.close();
           },
           listFiles: (request, command) => {
-            void listFiles(request, command);
+            void listFiles(pane, request, command);
           },
           listChanges: () => {
-            void listChanges();
+            void listChanges(pane);
           },
           restartAgent: () => {
             setAgentStatus("off");
             agent.restart().catch(logError);
           },
           runShell: (text) => {
-            session.send(`${text}\r`);
+            pane.send(`${text}\r`);
           },
           notify: (message, tone) => {
             prompt.notify(message, tone);
@@ -414,7 +494,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
         agent
           .ask(target.text)
           .then(() => {
-            if (idle) prompt.focus();
+            if (active.idle) prompt.focus();
           })
           .catch((err: unknown) => {
             // Cancelled at the continue-or-new question: nothing was sent, so the
@@ -434,42 +514,54 @@ export async function startApp(root: HTMLElement): Promise<void> {
   function toggleAgent(): void {
     agent.toggle().catch((err: unknown) => {
       if (err instanceof StartCancelled) {
-        if (idle) prompt.focus();
+        if (active.idle) prompt.focus();
         return;
       }
       prompt.notify(`Could not start Claude: ${String(err)}`, "error");
     });
   }
 
-  /** Lists files on a cleared screen, so only the newest list is ever shown. */
-  async function listFiles(request: LsRequest, command: string): Promise<void> {
+  /** Lists files in `pane` on a cleared screen, so only the newest list is ever shown. */
+  async function listFiles(
+    pane: ShellPane,
+    request: LsRequest,
+    command: string,
+  ): Promise<void> {
     try {
-      const listings = await listDir(cwd, request.targets);
+      const listings = await listDir(pane.cwd, request.targets);
       // A command may have started meanwhile; never write into its output.
-      if (!idle) return;
-      term.clear();
+      if (!pane.idle) return;
+      pane.term.clear();
       const [only] = listings;
-      if (listings.length === 1 && only?.target === "." && !only.error)
+      if (
+        pane === active &&
+        listings.length === 1 &&
+        only?.target === "." &&
+        !only.error
+      )
         titleBar.setInfo(
-          `${displayPath(cwd, home)} · ${countEntries(only.entries)}`,
+          `${displayPath(pane.cwd, home)} · ${countEntries(only.entries)}`,
         );
-      fileList.showListings(command, listings, openEntry);
+      pane.fileList.showListings(command, listings, (entry) => {
+        openEntry(pane, entry);
+      });
     } catch (err) {
       prompt.notify(`ls: ${String(err)}`, "error");
     }
   }
 
-  /** A click in the list: folders are entered (and listed), files open in the editor. */
-  function openEntry(entry: DirEntry): void {
-    if (!idle) {
+  /** A click in `pane`'s list: folders are entered (and listed), files open in the editor. */
+  function openEntry(pane: ShellPane, entry: DirEntry): void {
+    activate(pane);
+    if (!pane.idle) {
       prompt.notify("A command is running. Try again when it finishes.");
       return;
     }
     if (entry.kind === "dir") {
       // The full path, so the click lands exactly there even if our idea of the
       // current folder were out of date.
-      listAfterCd = true;
-      session.send(`cd -- ${shellQuote(entry.path)}\r`);
+      pane.listAfterCd = true;
+      pane.send(`cd -- ${shellQuote(entry.path)}\r`);
     } else if (entry.kind === "other") {
       prompt.notify(
         `${entry.name} isn't a file or folder the editor can open.`,
@@ -477,17 +569,6 @@ export async function startApp(root: HTMLElement): Promise<void> {
     } else {
       void openFile({ path: entry.path, force: true, editable: true });
     }
-  }
-
-  /** Runs `action` once the terminal has had no output for a moment (max 1 s). */
-  function whenQuiet(action: () => void): void {
-    const started = performance.now();
-    const check = (): void => {
-      const now = performance.now();
-      if (now - lastOutputAt >= QUIET_MS || now - started >= 1000) action();
-      else setTimeout(check, QUIET_MS);
-    };
-    setTimeout(check, QUIET_MS);
   }
 
   /** ⌘K: actions and recent files at once; the project's files once git has listed them. */
@@ -525,6 +606,31 @@ export async function startApp(root: HTMLElement): Promise<void> {
     palette.open([
       ...recent,
       action("Toggle Claude pane", toggleAgent, "⌘J"),
+      action(
+        "Split pane right",
+        () => {
+          void splitPane("right");
+        },
+        "⌘D",
+      ),
+      action(
+        "Split pane down",
+        () => {
+          void splitPane("down");
+        },
+        "⌘⇧D",
+      ),
+      ...(panes.length > 1
+        ? [
+            action(
+              "Close pane",
+              () => {
+                closePane(active);
+              },
+              "⌘W",
+            ),
+          ]
+        : []),
       builtin("New Claude session", "clear-agent", "clear-agent"),
       builtin("Show uncommitted changes", "diff", "diff"),
       builtin("List files", "ls", "ls"),
@@ -551,11 +657,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
       fontStep("Reset text size", "0", "⌘0"),
     ]);
     const known = new Set(recentFiles.list);
-    const folder = cwd;
+    const folder = active.cwd;
     projectFiles(folder)
       .then((files) => {
         // The folder may have changed, or the palette closed, meanwhile.
-        if (folder !== cwd) return;
+        if (folder !== active.cwd) return;
         palette.addItems(
           files
             .filter((file) => !known.has(`${folder}/${file}`))
@@ -571,7 +677,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   /** A path for the palette: relative inside the current folder, else with `~`. */
   function shownPath(path: string): string {
-    const relative = relativePath(cwd, path);
+    const relative = relativePath(active.cwd, path);
     return relative.startsWith("..") ? displayPath(path, home) : relative;
   }
 
@@ -582,6 +688,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     editable,
   }: ViewRequest): Promise<void> {
     try {
+      const cwd = active.cwd;
       const file = await readFile(cwd, path, force);
       // Reload (same file) is the one way to drop unsaved edits without closing.
       if (file.path !== editor.path) await editor.flush();
@@ -594,7 +701,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       }
       const markers = file.image ? null : await gitMarkers(file.path);
       await editor.open(file, markers, { line, editable });
-      fileList.setOpenPaths([file.path, resolvePath(cwd, path)]);
+      setOpenPaths([file.path, resolvePath(cwd, path)]);
       recentFiles.add(file.path);
       await watchFile(file.path);
     } catch (err) {
@@ -660,7 +767,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     try {
       // The file was already allowed when opened, so skip the project-folder check.
       const [file, markers] = await Promise.all([
-        readFile(cwd, path, true),
+        readFile(active.cwd, path, true),
         gitMarkers(path),
       ]);
       if (path === editor.path) editor.refresh(file, markers);
@@ -684,7 +791,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     const step = ++previewStep;
     let current: FileContents;
     try {
-      current = await readFile(cwd, request.filePath, true);
+      current = await readFile(active.cwd, request.filePath, true);
     } catch (err) {
       if (!isFileError(err) || err.kind !== "notFound") {
         prompt.notify(
@@ -723,7 +830,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     previewPath = null;
     if (!path || editor.path !== path) return;
     try {
-      const file = await readFile(cwd, path, true);
+      const file = await readFile(active.cwd, path, true);
       const markers = await gitMarkers(file.path);
       if (step === previewStep) await editor.open(file, markers);
     } catch {
@@ -735,17 +842,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
    * `diff` with no arguments: clears the screen and lists uncommitted files in the
    * terminal. The list stays, so you can click through the changes one by one.
    */
-  async function listChanges(): Promise<void> {
+  async function listChanges(pane: ShellPane): Promise<void> {
     try {
-      const files = await gitChangedFiles(cwd);
+      const files = await gitChangedFiles(pane.cwd);
       if (files.length === 0) {
         prompt.notify("No uncommitted changes.");
         return;
       }
       // A command may have started meanwhile; never write into its output.
-      if (!idle) return;
-      term.clear();
-      fileList.showChanges("diff", files, (file) => {
+      if (!pane.idle) return;
+      pane.term.clear();
+      pane.fileList.showChanges("diff", files, (file) => {
         void openFile({ path: file.path, force: true });
       });
     } catch (err) {
@@ -754,5 +861,5 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   }
 
-  term.focus();
+  active.term.focus();
 }
