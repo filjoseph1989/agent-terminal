@@ -51,7 +51,7 @@ export function label(entry: DirEntry): string {
 }
 
 /**
- * `..` first, then folders, then files, with hidden (dot) entries at the end of each
+ * `..` first, then folders, then files, with hidden (dot) entries at the top of each
  * group. Within a group, like Finder: case-insensitive, numbers in order.
  */
 export function sortEntries(entries: readonly DirEntry[]): DirEntry[] {
@@ -62,7 +62,7 @@ export function sortEntries(entries: readonly DirEntry[]): DirEntry[] {
   const rank = (entry: DirEntry): number =>
     entry.name === ".."
       ? 0
-      : (entry.kind === "dir" ? 1 : 3) + (isHidden(entry) ? 1 : 0);
+      : (entry.kind === "dir" ? 1 : 3) + (isHidden(entry) ? 0 : 1);
   return [...entries].sort(
     (a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name),
   );
