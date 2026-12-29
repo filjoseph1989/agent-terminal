@@ -177,9 +177,49 @@ pub async fn git_changed_files(
     Ok(parse_status(&status, &root))
 }
 
+/// At most this many files go to the ⌘K palette; huge repos are cut short.
+const MAX_PROJECT_FILES: usize = 20_000;
+
+/// Splits `git ls-files -z` output into paths, at most `limit` of them.
+fn parse_file_list(out: &str, limit: usize) -> Vec<String> {
+    out.split('\0')
+        .filter(|path| !path.is_empty())
+        .take(limit)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Files under `cwd` for the ⌘K palette, relative to it: tracked plus untracked ones git
+/// doesn't ignore. Empty outside a git repository.
+#[tauri::command]
+pub async fn project_files(cwd: String) -> Vec<String> {
+    git(
+        Path::new(&cwd),
+        &[
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ],
+    )
+    .map(|out| parse_file_list(&out, MAX_PROJECT_FILES))
+    .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn splits_the_file_list_and_caps_it() {
+        assert_eq!(
+            parse_file_list("a.md\0src/b.ts\0", 10),
+            ["a.md", "src/b.ts"]
+        );
+        assert_eq!(parse_file_list("a\0b\0c\0", 2), ["a", "b"]);
+        assert!(parse_file_list("", 10).is_empty());
+    }
 
     #[test]
     fn parses_added_modified_and_deleted_hunks() {

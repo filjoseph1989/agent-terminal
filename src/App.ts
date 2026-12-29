@@ -11,16 +11,19 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { agentSignal, hookName } from "./agentEvents";
 import { AgentPane } from "./AgentPane";
 import { runBuiltin, type ViewRequest } from "./builtins";
+import { CommandPalette, type PaletteItem } from "./CommandPalette";
 import { EditorPanel } from "./EditorPanel";
 import { FileList } from "./fileList";
 import { countEntries, type LsRequest } from "./listing";
 import { fontSize, initFontSize, nextFontSize, setFontSize } from "./fontSize";
 import { History } from "./history";
+import { RecentFiles } from "./recentFiles";
 import {
   appInfo,
   completePath,
   type FileContents,
   gitChangedFiles,
+  projectFiles,
   gitMarkers,
   hasClaudeSession,
   isFileError,
@@ -37,7 +40,7 @@ import {
   watchFile,
 } from "./ipc";
 import { createLayout } from "./layout";
-import { displayPath, shellQuote } from "./paths";
+import { displayPath, relativePath, shellQuote } from "./paths";
 import { editRequest, propose, type EditRequest } from "./proposedEdit";
 import { showPathMenu } from "./pathMenu";
 import { PromptLine, type AgentStatus } from "./PromptLine";
@@ -69,6 +72,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   const pane = document.createElement("div");
   pane.className = "terminal-pane";
+  const recentFiles = new RecentFiles(localStorage, `recent:${launchDir}`);
+  const palette = new CommandPalette();
 
   const isShellCommand = (word: string): boolean => commands.has(word);
   const prompt = new PromptLine({
@@ -209,6 +214,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   layout.attachSide(editor.element);
   layout.attachHeader(titleBar.element);
   layout.attachFooter(prompt.element);
+  root.append(palette.element);
 
   // App shortcuts, caught before the terminals and editor see them:
   // Cmd+J shows or hides the Claude pane (starting it on first use); Cmd +/−/0 sets text size.
@@ -216,6 +222,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
     "keydown",
     (event) => {
       if (!event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "k") {
+        event.preventDefault();
+        if (palette.isOpen) palette.close();
+        else openPalette();
+        return;
+      }
       if (event.key === "j") {
         event.preventDefault();
         agent.toggle().catch((err: unknown) => {
@@ -430,6 +442,98 @@ export async function startApp(root: HTMLElement): Promise<void> {
     setTimeout(check, QUIET_MS);
   }
 
+  /** ⌘K: actions and recent files at once; the project's files once git has listed them. */
+  function openPalette(): void {
+    const action = (
+      label: string,
+      run: () => void,
+      hint?: string,
+    ): PaletteItem => ({ kind: "action", label, hint, run });
+    const builtin = (label: string, command: string, hint?: string) =>
+      action(
+        label,
+        () => {
+          submit(command, "auto");
+        },
+        hint,
+      );
+    const fontStep = (label: string, key: string, hint: string) =>
+      action(
+        label,
+        () => {
+          const size = nextFontSize(fontSize(), key);
+          if (size !== null) setFontSize(size);
+        },
+        hint,
+      );
+    const open = (path: string) => () => {
+      void openFile({ path, force: true, editable: true });
+    };
+    const recent = recentFiles.list.map((path): PaletteItem => ({
+      kind: "recent",
+      label: shownPath(path),
+      run: open(path),
+    }));
+    palette.open([
+      ...recent,
+      action(
+        "Toggle Claude pane",
+        () => {
+          agent.toggle().catch((err: unknown) => {
+            prompt.notify(`Could not start Claude: ${String(err)}`, "error");
+          });
+        },
+        "⌘J",
+      ),
+      builtin("New Claude session", "clear-agent", "clear-agent"),
+      builtin("Show uncommitted changes", "diff", "diff"),
+      builtin("List files", "ls", "ls"),
+      builtin("Clear screen", "clear", "clear"),
+      action(
+        "Close editor",
+        () => {
+          editor.close();
+        },
+        "Esc",
+      ),
+      ...(["auto", "shell", "agent"] as const).map((mode) =>
+        action(
+          `Mode: ${mode}`,
+          () => {
+            prompt.setMode(mode);
+          },
+          mode === "auto" ? "Ctrl+Space" : undefined,
+        ),
+      ),
+      fontStep("Bigger text", "=", "⌘+"),
+      fontStep("Smaller text", "-", "⌘−"),
+      fontStep("Reset text size", "0", "⌘0"),
+    ]);
+    const known = new Set(recentFiles.list);
+    const folder = cwd;
+    projectFiles(folder)
+      .then((files) => {
+        // The folder may have changed, or the palette closed, meanwhile.
+        if (folder !== cwd) return;
+        palette.addItems(
+          files
+            .filter((file) => !known.has(`${folder}/${file}`))
+            .map((file): PaletteItem => ({
+              kind: "file",
+              label: file,
+              run: open(file),
+            })),
+        );
+      })
+      .catch(logError);
+  }
+
+  /** A path for the palette: relative inside the current folder, else with `~`. */
+  function shownPath(path: string): string {
+    const relative = relativePath(cwd, path);
+    return relative.startsWith("..") ? displayPath(path, home) : relative;
+  }
+
   async function openFile({
     path,
     line,
@@ -449,8 +553,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
       }
       const markers = file.image ? null : await gitMarkers(file.path);
       await editor.open(file, markers, { line, editable });
+      recentFiles.add(file.path);
       await watchFile(file.path);
     } catch (err) {
+      // A recent file that's gone: drop it from the palette.
+      if (isFileError(err) && err.kind === "notFound") recentFiles.remove(path);
       prompt.notify(isFileError(err) ? err.message : String(err), "error");
     }
   }
