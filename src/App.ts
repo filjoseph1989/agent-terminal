@@ -197,9 +197,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
   });
 
   const titleBar = new TitleBar("Agent Terminal");
-  /** Shows the current folder in the prompt line and the title bar. */
+  /** Shows the current folder in the title bar. */
   const showCwd = (): void => {
-    prompt.setCwd(displayPath(cwd, home));
     titleBar.setInfo(displayPath(cwd, home));
   };
   showCwd();

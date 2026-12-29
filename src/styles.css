@@ -486,10 +486,6 @@ body,
   gap: 8px;
 }
 
-.prompt-cwd {
-  color: var(--blue);
-}
-
 .prompt-status {
   color: var(--red);
 }
