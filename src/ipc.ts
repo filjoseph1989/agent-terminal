@@ -155,6 +155,11 @@ export function gitChangedFiles(cwd: string): Promise<ChangedFile[]> {
   return invoke<ChangedFile[]>("git_changed_files", { cwd });
 }
 
+/** The settings file's path, created with `defaults` if it doesn't exist yet. */
+export function ensureSettings(defaults: string): Promise<string> {
+  return invoke<string>("ensure_settings", { defaults });
+}
+
 /** Files under `cwd` (relative paths) for the ⌘K palette; empty outside a git repo. */
 export function projectFiles(cwd: string): Promise<string[]> {
   return invoke<string[]>("project_files", { cwd });

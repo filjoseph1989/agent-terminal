@@ -2,10 +2,12 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal, type ITheme } from "@xterm/xterm";
+import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 
+import { appearance, onAppearance } from "./appearance";
 import { fontSize, onFontSize } from "./fontSize";
+import { TERMINAL_THEMES } from "./terminalThemes";
 import {
   onPtyExit,
   ptyKill,
@@ -18,34 +20,6 @@ import {
 
 /** Scrollbar width in px, matching the app's other scrollbars (styles.css). */
 const SCROLLBAR_WIDTH = 6;
-
-const theme: ITheme = {
-  background: "#0e1116",
-  foreground: "#d6dae0",
-  cursor: "#d6dae0",
-  selectionBackground: "#3a4250",
-  scrollbarSliderBackground: "#ffffff1f",
-  scrollbarSliderHoverBackground: "#ffffff38",
-  scrollbarSliderActiveBackground: "#ffffff4d",
-  // The ruler sits behind the scrollbar; blend its edge into the background.
-  overviewRulerBorder: "#0e1116",
-  black: "#1c2128",
-  red: "#f47067",
-  green: "#8ddb8c",
-  yellow: "#e0b85a",
-  blue: "#6cb6ff",
-  magenta: "#dcbdfb",
-  cyan: "#76e3ea",
-  white: "#adbac7",
-  brightBlack: "#636e7b",
-  brightRed: "#ff938a",
-  brightGreen: "#b4f1b4",
-  brightYellow: "#f2cc60",
-  brightBlue: "#96d0ff",
-  brightMagenta: "#eedcff",
-  brightCyan: "#b3f0ff",
-  brightWhite: "#cdd9e5",
-};
 
 export interface TerminalSession {
   readonly term: Terminal;
@@ -93,7 +67,7 @@ export async function createTerminal(
 ): Promise<TerminalSession> {
   const { spawn = ptySpawn, beforeSpawn, onOutput, onExit } = options;
   const term = new Terminal({
-    fontFamily: '"JetBrains Mono", Menlo, monospace',
+    fontFamily: appearance().fontFamily,
     fontSize: fontSize(),
     cursorBlink: true,
     macOptionIsMeta: true,
@@ -102,7 +76,7 @@ export async function createTerminal(
     allowProposedApi: true,
     // xterm sizes its scrollbar from the overview ruler: a thin modern bar.
     overviewRuler: { width: SCROLLBAR_WIDTH },
-    theme,
+    theme: TERMINAL_THEMES[appearance().theme],
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
@@ -157,6 +131,11 @@ export async function createTerminal(
     term.options.fontSize = size;
     if (container.offsetWidth > 0) fit.fit();
   });
+  const stopAppearance = onAppearance(({ theme, fontFamily }) => {
+    term.options.theme = TERMINAL_THEMES[theme];
+    term.options.fontFamily = fontFamily;
+    if (container.offsetWidth > 0) fit.fit();
+  });
 
   return {
     term,
@@ -168,6 +147,7 @@ export async function createTerminal(
     dispose: () => {
       unlisten();
       stopFontSize();
+      stopAppearance();
       observer.disconnect();
       term.dispose();
     },

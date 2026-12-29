@@ -1,15 +1,27 @@
 // Text size for the terminals, prompt line and editor: ⌘+ / ⌘− / ⌘0. Saved in
-// localStorage and shared by every window.
+// localStorage and shared by every window. The settings file's `fontSize` is the base:
+// where ⌘0 goes back to, and the size whenever that setting changes.
+import { DEFAULT_SETTINGS, MAX_FONT_SIZE, MIN_FONT_SIZE } from "./settings";
 
 const STORAGE_KEY = "fontSize";
-export const DEFAULT_FONT_SIZE = 13;
-const MIN = 9;
-const MAX = 28;
+/** The settings `fontSize` last applied, to spot when the user changes it. */
+const BASE_KEY = "fontSizeBase";
+export const DEFAULT_FONT_SIZE = DEFAULT_SETTINGS.fontSize;
 
-const clamp = (size: number): number => Math.min(MAX, Math.max(MIN, size));
+const clamp = (size: number): number =>
+  Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, size));
 
-/** The size after pressing `key` with ⌘, or `null` if `key` isn't a font-size key. */
-export function nextFontSize(current: number, key: string): number | null {
+let base = DEFAULT_FONT_SIZE;
+
+/**
+ * The size after pressing `key` with ⌘ (⌘0 goes to `resetTo`), or `null` if `key` isn't
+ * a font-size key.
+ */
+export function nextFontSize(
+  current: number,
+  key: string,
+  resetTo: number = base,
+): number | null {
   switch (key) {
     case "=":
     case "+":
@@ -17,7 +29,7 @@ export function nextFontSize(current: number, key: string): number | null {
     case "-":
       return clamp(current - 1);
     case "0":
-      return DEFAULT_FONT_SIZE;
+      return resetTo;
     default:
       return null;
   }
@@ -25,7 +37,7 @@ export function nextFontSize(current: number, key: string): number | null {
 
 function load(): number {
   const saved = Number(localStorage.getItem(STORAGE_KEY));
-  return Number.isFinite(saved) && saved > 0 ? clamp(saved) : DEFAULT_FONT_SIZE;
+  return Number.isFinite(saved) && saved > 0 ? clamp(saved) : base;
 }
 
 /** Loaded from storage by {@link initFontSize}. */
@@ -46,6 +58,17 @@ export function setFontSize(next: number): void {
   if (next === size) return;
   localStorage.setItem(STORAGE_KEY, String(next));
   apply(next);
+}
+
+/**
+ * Sets the base size from settings. When it differs from the last one applied, the
+ * text switches to it (otherwise ⌘+ / ⌘− adjustments are kept).
+ */
+export function setBaseFontSize(next: number): void {
+  base = clamp(next);
+  if (localStorage.getItem(BASE_KEY) === String(base)) return;
+  localStorage.setItem(BASE_KEY, String(base));
+  setFontSize(base);
 }
 
 /** Calls `listener` on every change. Returns a function that stops it. */
