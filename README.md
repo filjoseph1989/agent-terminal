@@ -72,7 +72,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
   }
   ```
 
-  - `theme`: `"dark"`, `"light"`, or `"system"` to follow macOS.
+  - `theme`: `"dark"` (blue accents), `"light"` (white with a warm orange accent), or `"system"` to follow macOS.
   - `fontFamily`: any installed font, for the terminals and editor (falls back to JetBrains Mono, then Menlo).
   - `fontSize`: 9–28, the starting size and where ⌘0 goes back to.
 
