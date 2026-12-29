@@ -494,6 +494,10 @@ body,
   border-color: var(--fg-dim);
 }
 
+.prompt-choice-button.cancel {
+  color: var(--fg-dim);
+}
+
 .prompt-choice-key {
   color: var(--fg-dim);
   font: inherit;
