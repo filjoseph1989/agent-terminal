@@ -1,10 +1,13 @@
 // Draws the app's clickable lists into the terminal: `ls` (an icon and name per line) and
 // `diff` (changed files with their git status).
-import type { IMarker, Terminal } from "@xterm/xterm";
+import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
+
+import { appearance, onAppearance } from "./appearance";
 
 import { iconUrl } from "./fileIcons";
 import type { ChangedFile, DirEntry, Listing } from "./ipc";
 import { cellWidth, isHidden, label, safeName, sortEntries } from "./listing";
+import { OPEN_FILE_COLORS } from "./terminalThemes";
 
 const RESET = "\x1b[0m";
 const DIM = "\x1b[2m";
@@ -49,7 +52,7 @@ interface ClickableRow {
   /** 0-based column where the clickable text starts, and its width in cells. */
   start: number;
   width: number;
-  /** Shown by the terminal while hovering. */
+  /** Shown by the terminal while hovering; the entry's full path. */
   title: string;
   activate: () => void;
 }
@@ -58,8 +61,14 @@ export class FileList {
   private rows: ClickableRow[] = [];
   /** The row under the mouse, for the right-click menu. */
   private hovered: ClickableRow | null = null;
+  /** Paths of the file open in the editor (as clicked, and symlinks resolved). */
+  private openPaths: ReadonlySet<string> = new Set();
+  private openMarks: IDecoration[] = [];
 
   constructor(private readonly term: Terminal) {
+    onAppearance(() => {
+      this.markOpen();
+    });
     term.registerLinkProvider({
       provideLinks: (y, callback) => {
         const row = this.rows.find(
@@ -91,6 +100,15 @@ export class FileList {
         ]);
       },
     });
+  }
+
+  /**
+   * Marks the rows of the file open in the editor, given by its paths (list rows keep
+   * symlinked folder names, the editor resolves them); none when empty.
+   */
+  setOpenPaths(paths: readonly string[]): void {
+    this.openPaths = new Set(paths);
+    this.markOpen();
   }
 
   /** Full path of the list entry under the mouse, if any. */
@@ -192,7 +210,9 @@ export class FileList {
     // The marker goes on the row once it's written, before the line break moves the cursor.
     this.term.write(text, () => {
       const marker = this.term.registerMarker(0);
-      this.rows.push({ ...row, marker });
+      const added = { ...row, marker };
+      this.rows.push(added);
+      if (this.openPaths.has(row.title)) this.mark(added);
       // An error here would stop the terminal from drawing the rest of the list.
       try {
         decorate?.(marker);
@@ -201,6 +221,29 @@ export class FileList {
       }
     });
     this.term.write("\r\n");
+  }
+
+  /** Redraws the marks: drops the old ones and marks every row of the open file. */
+  private markOpen(): void {
+    for (const decoration of this.openMarks) decoration.dispose();
+    this.openMarks = [];
+    for (const row of this.rows)
+      if (!row.marker.isDisposed && this.openPaths.has(row.title))
+        this.mark(row);
+  }
+
+  /** A band from the row's start to the end of its name, the name in the accent. */
+  private mark(row: ClickableRow): void {
+    const colors = OPEN_FILE_COLORS[appearance().theme];
+    const decoration = this.term.registerDecoration({
+      marker: row.marker,
+      x: 0,
+      width: row.start + row.width + 1,
+      backgroundColor: colors.background,
+      foregroundColor: colors.foreground,
+      layer: "bottom",
+    });
+    if (decoration) this.openMarks.push(decoration);
   }
 
   /**

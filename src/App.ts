@@ -49,7 +49,7 @@ import {
   watchFile,
 } from "./ipc";
 import { createLayout } from "./layout";
-import { displayPath, relativePath, shellQuote } from "./paths";
+import { displayPath, relativePath, resolvePath, shellQuote } from "./paths";
 import { editRequest, propose, type EditRequest } from "./proposedEdit";
 import { showPathMenu } from "./pathMenu";
 import { CANCELLED, PromptLine, type AgentStatus } from "./PromptLine";
@@ -118,6 +118,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   const editor = new EditorPanel({
     onClose: () => {
       previewPath = null;
+      fileList.setOpenPaths([]);
       unwatchFile().catch(logError);
       if (idle) prompt.focus();
     },
@@ -593,6 +594,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       }
       const markers = file.image ? null : await gitMarkers(file.path);
       await editor.open(file, markers, { line, editable });
+      fileList.setOpenPaths([file.path, resolvePath(cwd, path)]);
       recentFiles.add(file.path);
       await watchFile(file.path);
     } catch (err) {
