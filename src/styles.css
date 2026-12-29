@@ -770,6 +770,22 @@ body,
   white-space: nowrap;
 }
 
+.titlebar-button {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--fg-dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.titlebar-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .titlebar-info {
   margin-left: auto;
   overflow: hidden;

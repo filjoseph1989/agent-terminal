@@ -13,6 +13,7 @@ import { agentSignal, hookName } from "./agentEvents";
 import { AgentPane, StartCancelled } from "./AgentPane";
 import { runBuiltin, type ViewRequest } from "./builtins";
 import { CommandPalette, type PaletteItem } from "./CommandPalette";
+import { crashLogHasNews } from "./crashLog";
 import { EditorPanel } from "./EditorPanel";
 import { countEntries, type LsRequest } from "./listing";
 import { setAppearance } from "./appearance";
@@ -42,6 +43,7 @@ import {
   onAgentHook,
   closeReady,
   closeWindow,
+  crashLogInfo,
   onClosePane,
   onSaveBeforeClose,
   onFileChanged,
@@ -215,6 +217,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
   });
 
   const titleBar = new TitleBar("Agent Terminal");
+  titleBar.addButton("Usage", "Claude usage and limits (runs /usage)", () => {
+    showUsage();
+  });
   /** Shows the current folder in the title bar. */
   const showCwd = (): void => {
     titleBar.setInfo(displayPath(active.cwd, home));
@@ -226,6 +231,15 @@ export async function startApp(root: HTMLElement): Promise<void> {
   layout.attachHeader(titleBar.element);
   layout.attachFooter(prompt.element);
   if (settingsReport) prompt.notify(settingsReport, "error");
+  crashLogHasNews(localStorage)
+    .then((news) => {
+      if (news)
+        prompt.notify(
+          "Agent Terminal hit an error in an earlier session. ⌘K → Open crash log for details.",
+          "error",
+        );
+    })
+    .catch(logError);
   // The settings file may have been edited in another app or window.
   window.addEventListener("focus", reloadSettings);
   root.append(palette.element);
@@ -522,6 +536,31 @@ export async function startApp(root: HTMLElement): Promise<void> {
     });
   }
 
+  /** Runs Claude Code's `/usage` in the Claude pane (starting it if needed) and gives it the keys. */
+  function showUsage(): void {
+    agent
+      .ask("/usage")
+      .then(() => {
+        agent.focus();
+      })
+      .catch((err: unknown) => {
+        if (err instanceof StartCancelled) {
+          if (active.idle) prompt.focus();
+          return;
+        }
+        prompt.notify(`Could not reach Claude: ${String(err)}`, "error");
+      });
+  }
+
+  /** ⌘K → Open crash log: the local log of crashes and uncaught errors, read-only. */
+  function openCrashLog(): void {
+    crashLogInfo()
+      .then((info) => openFile({ path: info.path, force: true }))
+      .catch((err: unknown) => {
+        prompt.notify(`Crash log: ${String(err)}`, "error");
+      });
+  }
+
   /** Lists files in `pane` on a cleared screen, so only the newest list is ever shown. */
   async function listFiles(
     pane: ShellPane,
@@ -633,6 +672,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
           ]
         : []),
       builtin("New Claude session", "clear-agent", "clear-agent"),
+      action("Show Claude usage", showUsage, "/usage"),
       builtin("Show uncommitted changes", "diff", "diff"),
       builtin("List files", "ls", "ls"),
       builtin("Clear screen", "clear", "clear"),
@@ -653,6 +693,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
         ),
       ),
       action("Open settings", openSettings, "⌘,"),
+      action("Open crash log", openCrashLog),
       fontStep("Bigger text", "=", "⌘+"),
       fontStep("Smaller text", "-", "⌘−"),
       fontStep("Reset text size", "0", "⌘0"),

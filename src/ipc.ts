@@ -170,6 +170,22 @@ export function gitChangedFiles(cwd: string): Promise<ChangedFile[]> {
   return invoke<ChangedFile[]>("git_changed_files", { cwd });
 }
 
+export interface CrashLogInfo {
+  path: string;
+  /** Bytes in the log; it only grows (until rotated), so a bigger size means new entries. */
+  size: number;
+}
+
+/** The local crash log (created empty if missing), for opening it and spotting new entries. */
+export function crashLogInfo(): Promise<CrashLogInfo> {
+  return invoke<CrashLogInfo>("crash_log_info");
+}
+
+/** Appends an uncaught page error to the crash log. */
+export function logPageError(message: string): Promise<void> {
+  return invoke("log_page_error", { message });
+}
+
 /** The settings file's path, created with `defaults` if it doesn't exist yet. */
 export function ensureSettings(defaults: string): Promise<string> {
   return invoke<string>("ensure_settings", { defaults });
