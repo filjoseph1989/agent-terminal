@@ -2,6 +2,7 @@ mod agent;
 mod clipboard;
 mod closing;
 mod complete;
+mod crash_log;
 mod cwd;
 mod files;
 mod git;
@@ -52,6 +53,9 @@ pub fn run() {
         .menu(closing::app_menu)
         .on_menu_event(closing::on_menu_event)
         .setup(|app| {
+            if let Ok(dir) = app.path().app_log_dir() {
+                crash_log::install(dir);
+            }
             login_path::resolve_in_background();
             let home = app.path().home_dir()?;
             let launch = window::launch_dir(std::env::args_os().skip(1), &home);
@@ -80,6 +84,8 @@ pub fn run() {
             clipboard::copy_text,
             closing::close_ready,
             closing::close_window,
+            crash_log::crash_log_info,
+            crash_log::log_page_error,
             complete::complete_path,
             files::read_file,
             files::write_file,

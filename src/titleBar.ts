@@ -20,6 +20,17 @@ export class TitleBar {
       el.setAttribute(DRAG_REGION, "");
   }
 
+  /** Adds a small button at the right end (not a drag region, so clicks reach it). */
+  addButton(label: string, hint: string, onClick: () => void): void {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "titlebar-button";
+    button.textContent = label;
+    button.title = hint;
+    button.addEventListener("click", onClick);
+    this.element.append(button);
+  }
+
   /** Text on the right, e.g. `~/project · 3 folders, 5 files`. */
   setInfo(text: string): void {
     this.info.textContent = text;

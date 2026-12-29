@@ -64,12 +64,14 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - **Continue or start new:** if the folder has an earlier Claude session, the prompt line asks whether to continue it (Enter, `claude --continue`) or start a new one (N). Esc (or Cancel) starts neither and puts your message back in the prompt, to edit or run as a command. With no earlier session, Claude just starts.
 - Quitting Claude (`/exit`, Ctrl+D) closes its pane; if it fails to start, the pane stays open to show why.
 - Ctrl+C on an empty prompt interrupts Claude. `clear-agent` always starts a new session.
+- **Usage** (button at the right of the title bar, or ⌘K → Show Claude usage) runs Claude Code's `/usage` in the Claude pane, starting Claude if needed, to show your plan's usage and limits. The app only types the command; it never reads your Claude credentials.
 - `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from Claude's environment, so usage goes to your signed-in account. Hooks are passed with `--settings`, so `~/.claude` is never modified.
 
 ### App
 
 - `agent-terminal [folder]` opens a window in that folder (default: the current one). Each window has its own shell and Claude session, all in one running app.
 - The title bar shows the current folder on the right, with its folder and file counts after `ls`.
+- **Crash log:** Rust panics (with a backtrace) and uncaught errors in the window are appended to `~/Library/Logs/com.fil.agentterminal/crash.log` (moved to `crash.log.1` past 1 MB). It stays on your Mac. After a session that logged something, the next window says so; ⌘K → Open crash log shows it.
 - Each new window opens with a short welcome: a greeting for the time of day, the version and a few tips.
 - ⌘+ / ⌘− / ⌘0 change the text size in every window.
 - **Settings** in `~/.config/agent-terminal/settings.json` (⌘, opens it in the editor; created on first launch). Saving applies them to every window; a bad value is reported and falls back to its default.
@@ -137,7 +139,6 @@ Needs Rust, Node, pnpm and the `claude` CLI (signed in).
 
 - More settings (extra `claude` flags, keybindings)
 - Tabs
-- A `/usage` button
 
 ## Known issues
 
