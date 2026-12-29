@@ -28,8 +28,9 @@ import {
 import { convertFileSrc } from "@tauri-apps/api/core";
 
 import { appearance, onAppearance, type Theme } from "./appearance";
+import { branchColor, branchMarkers, setBranchLines } from "./branchMarkers";
 import { changeMarkers, setChangeMarkers } from "./changeMarkers";
-import type { ChangeMarkers, FileContents } from "./ipc";
+import type { BranchLines, ChangeMarkers, FileContents } from "./ipc";
 import {
   findHeading,
   linkTarget,
@@ -106,6 +107,8 @@ export class EditorPanel {
   readonly element = document.createElement("section");
   private readonly title = document.createElement("span");
   private readonly note = document.createElement("span");
+  /** GitButler branches that changed the open file, with their colours. */
+  private readonly branches = document.createElement("span");
   private readonly host = document.createElement("div");
   /** The rendered view of a Markdown file, shown instead of the editor. */
   private readonly rendered = document.createElement("article");
@@ -175,7 +178,9 @@ export class EditorPanel {
       });
     }
     this.viewSwitch.append(this.previewButton, this.editButton);
-    header.append(this.title, this.viewSwitch, this.note, close);
+    this.branches.className = "editor-branches";
+    this.branches.hidden = true;
+    header.append(this.title, this.viewSwitch, this.note, this.branches, close);
 
     this.banner.className = "editor-banner";
     this.banner.hidden = true;
@@ -292,6 +297,24 @@ export class EditorPanel {
     return false;
   }
 
+  /**
+   * GitButler branch colours for the open file at `path`: a bar on each line a branch
+   * changed, and a legend in the header. Ignored if another file is open by now.
+   */
+  setBranches(path: string, branches: readonly BranchLines[] | null): void {
+    if (path !== this.openPath) return;
+    this.view.dispatch({ effects: setBranchLines.of(branches) });
+    const items = (branches ?? []).map(({ branch }, index) => {
+      const item = document.createElement("span");
+      item.className = "editor-branch";
+      item.style.setProperty("--branch-color", branchColor(index));
+      item.textContent = branch;
+      return item;
+    });
+    this.branches.replaceChildren(...items);
+    this.branches.hidden = items.length === 0;
+  }
+
   /** Shows `file`, editable when `editable` (for `edit`), scrolled to `line`. */
   async open(
     file: FileContents,
@@ -356,6 +379,8 @@ export class EditorPanel {
     this.title.textContent = file.display;
     this.title.title = file.path;
     this.openPath = file.path;
+    this.branches.replaceChildren();
+    this.branches.hidden = true;
     this.element.hidden = false;
     this.updateNote();
     return generation;
@@ -621,6 +646,7 @@ export class EditorPanel {
 
   private createState(text: string, editable: boolean): EditorState {
     const extensions: Extension[] = [
+      branchMarkers(),
       lineNumbers(),
       changeMarkers(),
       highlightActiveLine(),
