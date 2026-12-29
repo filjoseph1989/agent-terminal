@@ -40,6 +40,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - **Nothing lost on quit:** the close button, ⌘W and ⌘Q save unsaved edits first. If they can't be saved (a conflict or an error), the window stays open with a warning; closing again discards them.
 - **Safe saves:** atomic writes that keep permissions and CRLF line endings, and a refusal to save non-UTF-8 files. If the file changes on disk while you have unsaved edits, a banner offers **Reload** or **Keep mine**.
 - **Markdown** files open rendered, with a **Preview / Edit** switch: tables, task lists, code, local images, links that open in your browser or the editor, and `#anchor` scrolling. The HTML is sanitized.
+- **Images** (PNG, JPG, GIF, WebP, SVG in your home folder) open as a picture, fitted to the panel on a checkerboard, with their size in the header. They reload when the file changes.
 - **Paste a screenshot** into a Markdown file: the image is saved next to the file (`image.png`, `image-1.png`, …) and `![alt text](image.png)` is inserted.
 
 ### Claude

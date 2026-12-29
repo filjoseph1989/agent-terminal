@@ -21,6 +21,8 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 
+import { convertFileSrc } from "@tauri-apps/api/core";
+
 import { changeMarkers, setChangeMarkers } from "./changeMarkers";
 import type { ChangeMarkers, FileContents } from "./ipc";
 import {
@@ -89,6 +91,11 @@ export class EditorPanel {
   private readonly host = document.createElement("div");
   /** The rendered view of a Markdown file, shown instead of the editor. */
   private readonly rendered = document.createElement("article");
+  /** Shows an image file instead of the editor. */
+  private readonly picture = document.createElement("div");
+  private readonly pictureImg = document.createElement("img");
+  /** The image's size (or why it can't be shown), for the header note. */
+  private pictureInfo = "";
   private readonly viewSwitch = document.createElement("div");
   private readonly previewButton = document.createElement("button");
   private readonly editButton = document.createElement("button");
@@ -175,7 +182,32 @@ export class EditorPanel {
     this.rendered.addEventListener("keydown", (event) => {
       if (event.key === "Escape") this.close();
     });
-    this.element.append(header, this.banner, this.host, this.rendered);
+    this.picture.className = "editor-picture";
+    this.picture.tabIndex = -1;
+    this.picture.hidden = true;
+    this.picture.append(this.pictureImg);
+    this.picture.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") this.close();
+    });
+    this.pictureImg.alt = "";
+    this.pictureImg.addEventListener("load", () => {
+      const { naturalWidth: w, naturalHeight: h } = this.pictureImg;
+      this.pictureInfo = w && h ? `${w} × ${h}` : "";
+      this.updateNote();
+    });
+    this.pictureImg.addEventListener("error", () => {
+      if (!this.pictureImg.getAttribute("src")) return;
+      this.pictureInfo =
+        "can't show this image (only images in your home folder)";
+      this.updateNote();
+    });
+    this.element.append(
+      header,
+      this.banner,
+      this.host,
+      this.rendered,
+      this.picture,
+    );
     this.view = new EditorView({
       parent: this.host,
       state: this.createState("", false),
@@ -241,7 +273,13 @@ export class EditorPanel {
     markers: ChangeMarkers | null,
     { line, editable = false }: { line?: number; editable?: boolean } = {},
   ): Promise<void> {
-    const generation = this.show(file, file.text, editable);
+    const generation = this.show(file, file.text, editable && !file.image);
+    if (file.image) {
+      this.viewSwitch.hidden = true;
+      this.showPicture(file.path);
+      return;
+    }
+    this.hidePicture();
     this.view.dispatch({ effects: setChangeMarkers.of(markers) });
     this.scrollToLine(line ?? 1);
     // Markdown opens rendered, unless a line was asked for (that's about the source).
@@ -325,6 +363,10 @@ export class EditorPanel {
    * edits the text is left alone: a real change on disk shows the conflict banner instead.
    */
   refresh(file: FileContents, markers: ChangeMarkers | null): void {
+    if (file.image) {
+      this.showPicture(file.path);
+      return;
+    }
     this.plain = file.plain;
     if (this.isDirty) {
       // Our own save landing; `markSaved` follows when it finishes.
@@ -414,7 +456,7 @@ export class EditorPanel {
     this.rendering = false;
     this.rendered.hidden = true;
     this.rendered.replaceChildren();
-    this.host.hidden = false;
+    this.hidePicture();
     this.element.hidden = true;
     this.element.classList.remove("previewing", "dirty", "editable");
     this.banner.hidden = true;
@@ -445,6 +487,25 @@ export class EditorPanel {
     this.autosaveTimer = window.setTimeout(() => {
       void this.flush();
     }, AUTOSAVE_MS);
+  }
+
+  /** Shows the image at `path` in place of the editor (again after it changed on disk). */
+  private showPicture(path: string): void {
+    this.rendering = false;
+    this.rendered.hidden = true;
+    this.host.hidden = true;
+    this.picture.hidden = false;
+    // The query makes a changed file load again instead of coming from the cache.
+    this.pictureImg.src = `${convertFileSrc(path)}?v=${Date.now()}`;
+    this.picture.focus();
+  }
+
+  /** Back to the editor (a text file opened, or the panel closed). */
+  private hidePicture(): void {
+    this.picture.hidden = true;
+    this.pictureImg.removeAttribute("src");
+    this.pictureInfo = "";
+    this.host.hidden = false;
   }
 
   /** Shows the rendered Markdown (`true`) or the editor (`false`). */
@@ -516,6 +577,7 @@ export class EditorPanel {
     else if (this.discardArmed)
       note = "Not saved: Esc again to discard, ⌘S to retry";
     else if (this.diskText === null) note = "⌘S overwrites the file on disk";
+    else if (this.pictureInfo) note = this.pictureInfo;
     else if (this.plain) note = "large file: highlighting off";
     this.note.textContent = note;
     this.note.classList.toggle(

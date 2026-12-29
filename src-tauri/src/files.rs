@@ -16,6 +16,9 @@ const MAX_BYTES: u64 = 50 * 1024 * 1024;
 const PLAIN_TEXT_ABOVE: u64 = 5 * 1024 * 1024;
 /// How much of the start of a file is checked for NUL bytes to spot binaries.
 const BINARY_SNIFF_BYTES: usize = 8 * 1024;
+/// Images the editor panel shows as a picture. Keep in step with `assetProtocol.scope` in
+/// tauri.conf.json, which lets the page load them.
+const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +30,14 @@ pub struct FileContents {
     text: String,
     /// True when the file is too big for syntax highlighting.
     plain: bool,
+    /// True for an image: the page shows the file itself and `text` is empty.
+    image: bool,
+}
+
+fn is_image(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| IMAGE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -104,6 +115,17 @@ fn read(
         ));
     }
 
+    // The page loads images itself (asset protocol), so their bytes aren't sent here.
+    if is_image(&path) {
+        return Ok(FileContents {
+            display: shown(&path),
+            path: path.to_string_lossy().into_owned(),
+            text: String::new(),
+            plain: false,
+            image: true,
+        });
+    }
+
     if meta.len() > MAX_BYTES {
         return Err(FileError::new(
             FileErrorKind::TooLarge,
@@ -130,6 +152,7 @@ fn read(
         path: path.to_string_lossy().into_owned(),
         text: String::from_utf8_lossy(&bytes).into_owned(),
         plain: meta.len() > PLAIN_TEXT_ABOVE,
+        image: false,
     })
 }
 
@@ -206,7 +229,7 @@ pub async fn write_file(
 }
 
 /// Image types a paste may save, by file extension.
-const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "gif", "webp"];
+const PASTE_EXTENSIONS: [&str; 4] = ["png", "jpg", "gif", "webp"];
 /// Pasted images get the first free name of `image.png`, `image-1.png`, `image-2.png`, …
 const MAX_IMAGE_NAMES: usize = 1000;
 
@@ -275,7 +298,7 @@ pub async fn save_image(request: tauri::ipc::Request<'_>) -> Result<String, File
         return Err(invalid("the image is empty or too large"));
     }
     let extension = header("x-ext")
-        .filter(|ext| IMAGE_EXTENSIONS.contains(&ext.as_str()))
+        .filter(|ext| PASTE_EXTENSIONS.contains(&ext.as_str()))
         .ok_or_else(|| invalid("unsupported image type"))?;
     let doc = header("x-doc")
         .map(PathBuf::from)
@@ -320,6 +343,7 @@ mod tests {
         fs::create_dir_all(&project).unwrap();
         fs::write(project.join("notes.md"), "# hi\n").unwrap();
         fs::write(project.join("data.bin"), [1, 0, 2]).unwrap();
+        fs::write(project.join("shot.PNG"), [0x89, b'P', b'N', b'G', 0]).unwrap();
         fs::write(base.join("outside.txt"), "x").unwrap();
         (base, project)
     }
@@ -335,6 +359,23 @@ mod tests {
         assert_eq!(file.text, "# hi\n");
         assert_eq!(file.display, "~/project/notes.md");
         assert!(!file.plain);
+    }
+
+    #[test]
+    fn marks_images_instead_of_refusing_them_as_binary() {
+        let (home, project) = fixture("image");
+        let file = read("shot.PNG", &project, &project, &home, false).unwrap();
+        assert!(file.image);
+        assert!(file.text.is_empty());
+        assert!(
+            !read("notes.md", &project, &project, &home, false)
+                .unwrap()
+                .image
+        );
+        assert_eq!(
+            kind(read("data.bin", &project, &project, &home, false)),
+            FileErrorKind::Binary
+        );
     }
 
     #[test]
