@@ -29,8 +29,12 @@ export interface Choice {
 
 interface PendingChoice {
   choices: readonly Choice[];
+  cancellable: boolean;
   resolve: (index: number) => void;
 }
+
+/** What {@link PromptLine.choose} resolves to when cancelled (Esc or the Cancel button). */
+export const CANCELLED = -1;
 
 const AGENT_LABELS: Readonly<Record<AgentStatus, string>> = {
   off: "",
@@ -147,9 +151,14 @@ export class PromptLine {
 
   /**
    * Asks `question` above the input; resolves to the index of the answer picked by
-   * click or key. Other keys are held back until then.
+   * click or key. Other keys are held back until then. With `cancellable`, a Cancel
+   * button and Esc resolve to {@link CANCELLED}.
    */
-  choose(question: string, choices: readonly Choice[]): Promise<number> {
+  choose(
+    question: string,
+    choices: readonly Choice[],
+    { cancellable = false }: { cancellable?: boolean } = {},
+  ): Promise<number> {
     this.pendingChoice?.resolve(0);
     const text = element("span", "prompt-choice-question");
     text.textContent = question;
@@ -164,11 +173,22 @@ export class PromptLine {
       });
       return button;
     });
+    if (cancellable) {
+      const cancel = element("button", "prompt-choice-button cancel");
+      cancel.type = "button";
+      const key = element("kbd", "prompt-choice-key");
+      key.textContent = "Esc";
+      cancel.append("Cancel", key);
+      cancel.addEventListener("click", () => {
+        this.pick(CANCELLED);
+      });
+      buttons.push(cancel);
+    }
     this.choiceBar.replaceChildren(text, ...buttons);
     this.choiceBar.hidden = false;
     this.focus();
     return new Promise((resolve) => {
-      this.pendingChoice = { choices, resolve };
+      this.pendingChoice = { choices, cancellable, resolve };
     });
   }
 
@@ -188,6 +208,8 @@ export class PromptLine {
         (choice) => choice.key.toLowerCase() === key,
       );
       if (index >= 0) this.pick(index);
+      else if (event.key === "Escape" && this.pendingChoice.cancellable)
+        this.pick(CANCELLED);
       event.preventDefault();
       return;
     }
@@ -221,6 +243,12 @@ export class PromptLine {
     this.options.history.reset();
     this.clearHints();
     this.updateBadge();
+  }
+
+  /** Puts `text` back in the input, e.g. a message that wasn't sent after all. */
+  restore(text: string): void {
+    this.replaceLine(text);
+    this.focus();
   }
 
   private replaceLine(text: string | undefined): void {

@@ -14,6 +14,14 @@ const BRACKETED_PASTE_START = "\x1b[200~";
 const BRACKETED_PASTE_END = "\x1b[201~";
 const ESCAPE = "\x1b";
 
+/** Thrown when the user cancels starting Claude (the continue-or-new question). */
+export class StartCancelled extends Error {
+  constructor() {
+    super("Starting Claude was cancelled");
+    this.name = "StartCancelled";
+  }
+}
+
 interface Running {
   session: TerminalSession;
   id: PtyId;
@@ -37,12 +45,13 @@ export class AgentPane {
 
   /**
    * `cwd` gives the folder to start `claude` in, and `chooseResume` decides whether to
-   * continue the last session there (it may ask the user). `onExit` runs when `claude`
+   * continue the last session there (it may ask the user; `null` cancels the start, and
+   * the call that started it rejects with {@link StartCancelled}). `onExit` runs when `claude`
    * ends (after a normal quit the pane has closed); the next `ask` starts it again.
    */
   constructor(
     private readonly cwd: () => string,
-    private readonly chooseResume: (cwd: string) => Promise<boolean>,
+    private readonly chooseResume: (cwd: string) => Promise<boolean | null>,
     private readonly onExit: () => void,
   ) {
     this.element.className = "agent-pane";
@@ -146,6 +155,10 @@ export class AgentPane {
   private async start(): Promise<Running> {
     const cwd = this.cwd();
     const resume = this.startNew ? false : await this.chooseResume(cwd);
+    if (resume === null) {
+      this.hide();
+      throw new StartCancelled();
+    }
     this.startNew = false;
     this.element.replaceChildren();
     const host = document.createElement("div");

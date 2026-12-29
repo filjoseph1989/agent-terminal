@@ -9,7 +9,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { agentSignal, hookName } from "./agentEvents";
-import { AgentPane } from "./AgentPane";
+import { AgentPane, StartCancelled } from "./AgentPane";
 import { runBuiltin, type ViewRequest } from "./builtins";
 import { CommandPalette, type PaletteItem } from "./CommandPalette";
 import { EditorPanel } from "./EditorPanel";
@@ -43,7 +43,7 @@ import { createLayout } from "./layout";
 import { displayPath, relativePath, shellQuote } from "./paths";
 import { editRequest, propose, type EditRequest } from "./proposedEdit";
 import { showPathMenu } from "./pathMenu";
-import { PromptLine, type AgentStatus } from "./PromptLine";
+import { CANCELLED, PromptLine, type AgentStatus } from "./PromptLine";
 import { isPlainCd, route, type Mode } from "./router";
 import { attachShellIntegration } from "./shellIntegration";
 import { createTerminal } from "./TerminalView";
@@ -157,8 +157,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
           { label: "Continue last session", key: "Enter", keyLabel: "⏎" },
           { label: "New session", key: "n", keyLabel: "N" },
         ],
+        { cancellable: true },
       );
-      return answer === 0;
+      return answer === CANCELLED ? null : answer === 0;
     },
     () => {
       setAgentStatus("off");
@@ -230,9 +231,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       }
       if (event.key === "j") {
         event.preventDefault();
-        agent.toggle().catch((err: unknown) => {
-          prompt.notify(`Could not start Claude: ${String(err)}`, "error");
-        });
+        toggleAgent();
         return;
       }
       const size = nextFontSize(fontSize(), event.key);
@@ -387,10 +386,28 @@ export async function startApp(root: HTMLElement): Promise<void> {
             if (idle) prompt.focus();
           })
           .catch((err: unknown) => {
+            // Cancelled at the continue-or-new question: nothing was sent, so the
+            // line comes back to edit or run as a command.
+            if (err instanceof StartCancelled) {
+              prompt.notify("");
+              prompt.restore(line);
+              return;
+            }
             prompt.notify(`Could not reach Claude: ${String(err)}`, "error");
           });
         break;
     }
+  }
+
+  /** ⌘J: shows or hides the Claude pane, starting `claude` on first use. */
+  function toggleAgent(): void {
+    agent.toggle().catch((err: unknown) => {
+      if (err instanceof StartCancelled) {
+        if (idle) prompt.focus();
+        return;
+      }
+      prompt.notify(`Could not start Claude: ${String(err)}`, "error");
+    });
   }
 
   /** Lists files on a cleared screen, so only the newest list is ever shown. */
@@ -476,15 +493,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }));
     palette.open([
       ...recent,
-      action(
-        "Toggle Claude pane",
-        () => {
-          agent.toggle().catch((err: unknown) => {
-            prompt.notify(`Could not start Claude: ${String(err)}`, "error");
-          });
-        },
-        "⌘J",
-      ),
+      action("Toggle Claude pane", toggleAgent, "⌘J"),
       builtin("New Claude session", "clear-agent", "clear-agent"),
       builtin("Show uncommitted changes", "diff", "diff"),
       builtin("List files", "ls", "ls"),
