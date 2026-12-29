@@ -155,6 +155,11 @@ export function gitChangedFiles(cwd: string): Promise<ChangedFile[]> {
   return invoke<ChangedFile[]>("git_changed_files", { cwd });
 }
 
+/** Files under `cwd` (relative paths) for the ⌘K palette; empty outside a git repo. */
+export function projectFiles(cwd: string): Promise<string[]> {
+  return invoke<string[]>("project_files", { cwd });
+}
+
 /** Watches `path` (and its git state) for this window, replacing any earlier watch. */
 export function watchFile(path: string): Promise<void> {
   return invoke("watch_file", { path });

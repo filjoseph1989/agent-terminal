@@ -16,6 +16,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
   - A sentence that merely starts with a command word ("open a pull request for this", "make the button blue") still goes to Claude: three or more words, nothing shell-like, and everyday English or a `?` at the end.
   - **Ctrl+Space** cycles the mode: auto → shell → agent. `mode shell|agent|auto` sets it.
 - **History:** ↑ / ↓ step through earlier lines, saved per launch folder.
+- **⌘K command palette:** type a few letters to find an action (new Claude session, show changes, mode, text size…, each with its shortcut), a recently opened file, or any file in the project (git-tracked and untracked, not ignored). ↑ / ↓ to pick, Enter to run or open, Esc to close.
 - **Tab completion** for paths; candidates are listed above the prompt.
 - **Status at a glance:** the current folder in the title bar, a red `✗ code` after a failed command, and Claude's state (`● Claude working…`, `● Claude needs you`).
 - **Interactive programs just work:** while a command runs (vim, less, top, ssh), keys go straight to it; the prompt line comes back when it exits.

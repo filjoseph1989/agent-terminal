@@ -84,6 +84,7 @@ pub fn run() {
             listing::list_dir,
             git::git_markers,
             git::git_changed_files,
+            git::project_files,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,
