@@ -626,10 +626,18 @@ body,
   color: var(--fg-dim);
 }
 
+/* Key hints (⏎, N, Esc) as small keycaps of one size, whatever the glyph. */
 .prompt-choice-key {
+  min-width: 10px;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-raised);
   color: var(--fg-dim);
   font: inherit;
-  font-size: 11px;
+  font-size: 10px;
+  line-height: 13px;
+  text-align: center;
 }
 
 .prompt-notice[data-tone="error"] {
