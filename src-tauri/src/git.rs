@@ -32,7 +32,7 @@ pub struct ChangedFile {
 }
 
 /// Runs git in `dir`; returns stdout when it succeeds.
-fn git(dir: &Path, args: &[&str]) -> Option<String> {
+pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let mut command = Command::new("git");
     // Never take optional locks (e.g. `status` refreshing the index): we run in the
     // background, and an index write would trigger our own watcher again.
