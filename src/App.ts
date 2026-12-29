@@ -31,6 +31,7 @@ import {
   ensureSettings,
   completePath,
   type FileContents,
+  gitBranchLines,
   gitChangedFiles,
   projectFiles,
   gitMarkers,
@@ -701,6 +702,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       }
       const markers = file.image ? null : await gitMarkers(file.path);
       await editor.open(file, markers, { line, editable });
+      if (!file.image) showBranches(file.path);
       setOpenPaths([file.path, resolvePath(cwd, path)]);
       recentFiles.add(file.path);
       await watchFile(file.path);
@@ -762,6 +764,15 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   }
 
+  /** Colours the open file's lines by the GitButler branch that changed them. */
+  function showBranches(path: string): void {
+    gitBranchLines(path)
+      .then((branches) => {
+        editor.setBranches(path, branches);
+      })
+      .catch(logError);
+  }
+
   /** Reloads the open file after it, or its git state, changed on disk. */
   async function refreshFile(path: string): Promise<void> {
     try {
@@ -770,7 +781,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
         readFile(active.cwd, path, true),
         gitMarkers(path),
       ]);
-      if (path === editor.path) editor.refresh(file, markers);
+      if (path === editor.path) {
+        editor.refresh(file, markers);
+        if (!file.image) showBranches(path);
+      }
     } catch (err) {
       if (path !== editor.path) return;
       if (isFileError(err) && err.kind === "notFound") editor.markDeleted();
@@ -832,7 +846,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
     try {
       const file = await readFile(active.cwd, path, true);
       const markers = await gitMarkers(file.path);
-      if (step === previewStep) await editor.open(file, markers);
+      if (step === previewStep) {
+        await editor.open(file, markers);
+        showBranches(file.path);
+      }
     } catch {
       if (step === previewStep) editor.close();
     }
