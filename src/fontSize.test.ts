@@ -8,6 +8,7 @@ describe("nextFontSize", () => {
     expect(nextFontSize(13, "+")).toBe(14);
     expect(nextFontSize(13, "-")).toBe(12);
     expect(nextFontSize(20, "0")).toBe(DEFAULT_FONT_SIZE);
+    expect(nextFontSize(20, "0", 16)).toBe(16);
   });
 
   it("stays within limits and ignores other keys", () => {

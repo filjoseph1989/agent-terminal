@@ -15,11 +15,20 @@ import { CommandPalette, type PaletteItem } from "./CommandPalette";
 import { EditorPanel } from "./EditorPanel";
 import { FileList } from "./fileList";
 import { countEntries, type LsRequest } from "./listing";
-import { fontSize, initFontSize, nextFontSize, setFontSize } from "./fontSize";
+import { setAppearance } from "./appearance";
+import {
+  fontSize,
+  initFontSize,
+  nextFontSize,
+  setBaseFontSize,
+  setFontSize,
+} from "./fontSize";
 import { History } from "./history";
 import { RecentFiles } from "./recentFiles";
+import { DEFAULT_SETTINGS_TEXT, parseSettings } from "./settings";
 import {
   appInfo,
+  ensureSettings,
   completePath,
   type FileContents,
   gitChangedFiles,
@@ -73,6 +82,16 @@ export async function startApp(root: HTMLElement): Promise<void> {
   const pane = document.createElement("div");
   pane.className = "terminal-pane";
   const recentFiles = new RecentFiles(localStorage, `recent:${launchDir}`);
+  // Settings apply before the terminals and editor are made, so they start in the
+  // right theme and font; problems are reported once the prompt line exists.
+  let settingsPath: string | null = null;
+  let settingsReport = "";
+  try {
+    settingsPath = await ensureSettings(DEFAULT_SETTINGS_TEXT);
+    settingsReport = await loadSettings(settingsPath);
+  } catch (err) {
+    settingsReport = String(err);
+  }
   const palette = new CommandPalette();
 
   const isShellCommand = (word: string): boolean => commands.has(word);
@@ -215,6 +234,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
   layout.attachSide(editor.element);
   layout.attachHeader(titleBar.element);
   layout.attachFooter(prompt.element);
+  if (settingsReport) prompt.notify(settingsReport, "error");
+  // The settings file may have been edited in another app or window.
+  window.addEventListener("focus", reloadSettings);
   root.append(palette.element);
 
   // App shortcuts, caught before the terminals and editor see them:
@@ -223,6 +245,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
     "keydown",
     (event) => {
       if (!event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === ",") {
+        event.preventDefault();
+        openSettings();
+        return;
+      }
       if (event.key === "k") {
         event.preventDefault();
         if (palette.isOpen) palette.close();
@@ -514,6 +541,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
           mode === "auto" ? "Ctrl+Space" : undefined,
         ),
       ),
+      action("Open settings", openSettings, "⌘,"),
       fontStep("Bigger text", "=", "⌘+"),
       fontStep("Smaller text", "-", "⌘−"),
       fontStep("Reset text size", "0", "⌘0"),
@@ -571,6 +599,38 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   }
 
+  /**
+   * Reads and applies the settings file. Returns what to tell the user: its problems,
+   * or "" when it's fine.
+   */
+  async function loadSettings(path: string): Promise<string> {
+    const file = await readFile(home, path, true);
+    const { settings, problems } = parseSettings(file.text);
+    setAppearance(settings.theme, settings.fontFamily);
+    setBaseFontSize(settings.fontSize);
+    return problems.length ? `settings.json: ${problems.join("; ")}` : "";
+  }
+
+  /** Applies the settings file again (saved, or maybe edited elsewhere). */
+  function reloadSettings(): void {
+    if (!settingsPath) return;
+    loadSettings(settingsPath)
+      .then((report) => {
+        // Say it once, not on every window focus.
+        if (report === settingsReport) return;
+        settingsReport = report;
+        prompt.notify(report || "Settings applied.", report ? "error" : "info");
+      })
+      .catch(logError);
+  }
+
+  /** ⌘, : the settings file in the editor; saving it applies it. */
+  function openSettings(): void {
+    if (settingsPath)
+      void openFile({ path: settingsPath, force: true, editable: true });
+    else prompt.notify(settingsReport || "No settings file.", "error");
+  }
+
   async function saveFile(
     path: string,
     text: string,
@@ -579,6 +639,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     try {
       await writeFile(path, text, base);
       if (path === editor.path) editor.markSaved(text);
+      if (path === settingsPath) reloadSettings();
     } catch (err) {
       if (isFileError(err) && err.kind === "conflict") editor.showConflict();
       else

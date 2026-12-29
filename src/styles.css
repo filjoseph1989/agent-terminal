@@ -9,15 +9,59 @@
   --purple: #dcbdfb;
   --yellow: #e0b85a;
   --red: #f47067;
+  --heading: #f0f3f6;
+  --active-line: #ffffff08;
+  --selected: rgb(108 182 255 / 14%);
+  --banner: #3b2a12;
+  --checker-a: #161b22;
+  --checker-b: #0e1116;
+  --shadow: rgb(0 0 0 / 50%);
+  --backdrop: rgb(0 0 0 / 35%);
+  --thumb: #ffffff1f;
+  --thumb-hover: #ffffff38;
+  --stripe: #ffffff05;
+  --line-added: #8ddb8c14;
+  --line-modified: #e0b85a14;
 
   color-scheme: dark;
   --font-size: 13px;
+  /* Replaced from settings (appearance.ts). */
+  --font-family: "JetBrains Mono", "Menlo", monospace;
 
-  font-family: "JetBrains Mono", Menlo, monospace;
+  font-family: var(--font-family);
   font-size: var(--font-size);
   color: var(--fg);
   background-color: var(--bg);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Light theme (settings "theme": "light", or "system" in light mode). */
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --bg-raised: #f6f8fa;
+  --border: #d0d7de;
+  --fg: #1f2328;
+  --fg-dim: #656d76;
+  --blue: #0969da;
+  --green: #1a7f37;
+  --purple: #8250df;
+  --yellow: #9a6700;
+  --red: #cf222e;
+  --heading: #1f2328;
+  --active-line: #0000000a;
+  --selected: rgb(9 105 218 / 12%);
+  --banner: #fff8c5;
+  --checker-a: #eaeef2;
+  --checker-b: #ffffff;
+  --shadow: rgb(140 149 159 / 30%);
+  --backdrop: rgb(255 255 255 / 40%);
+  --thumb: #0000001f;
+  --thumb-hover: #00000038;
+  --stripe: #00000005;
+  --line-added: #1a7f371a;
+  --line-modified: #9a67001a;
+
+  color-scheme: light;
 }
 
 /* Thin scrollbars everywhere (editor, Markdown view, lists); the terminals set theirs
@@ -34,11 +78,11 @@
 
 ::-webkit-scrollbar-thumb {
   border-radius: 3px;
-  background: #ffffff1f;
+  background: var(--thumb);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #ffffff38;
+  background: var(--thumb-hover);
 }
 
 .xterm .xterm-scrollable-element > .scrollbar > .slider {
@@ -165,7 +209,7 @@ body,
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  background: #3b2a12;
+  background: var(--banner);
   border-bottom: 1px solid var(--border);
   color: var(--fg);
   font-size: 12px;
@@ -231,8 +275,11 @@ body,
   overflow: auto;
   outline: none;
   /* A checkerboard, so transparent parts of the image are visible. */
-  background: repeating-conic-gradient(#161b22 0% 25%, #0e1116 0% 50%) 50% /
-    16px 16px;
+  background: repeating-conic-gradient(
+      var(--checker-a) 0% 25%,
+      var(--checker-b) 0% 50%
+    )
+    50% / 16px 16px;
 }
 
 .editor-picture[hidden] {
@@ -310,7 +357,7 @@ body,
 .markdown-body h5,
 .markdown-body h6 {
   margin: 1.4em 0 0.6em;
-  color: #f0f3f6;
+  color: var(--heading);
   font-weight: 600;
   line-height: 1.25;
 }
@@ -373,7 +420,7 @@ body,
   padding: 0.15em 0.35em;
   border-radius: 4px;
   background: var(--bg-raised);
-  font-family: "JetBrains Mono", Menlo, monospace;
+  font-family: var(--font-family);
   font-size: 0.88em;
 }
 
@@ -429,7 +476,7 @@ body,
 }
 
 .markdown-body tr:nth-child(2n) td {
-  background: #ffffff05;
+  background: var(--stripe);
 }
 
 .terminal-pane {
@@ -576,11 +623,11 @@ body,
 }
 
 .cm-line-added {
-  background-color: #8ddb8c14;
+  background-color: var(--line-added);
 }
 
 .cm-line-modified {
-  background-color: #e0b85a14;
+  background-color: var(--line-modified);
 }
 
 /* The app's own title bar, under the native window buttons (overlay title bar). */
@@ -612,7 +659,7 @@ body,
   margin-left: auto;
   overflow: hidden;
   color: var(--fg-dim);
-  font-family: "JetBrains Mono", Menlo, monospace;
+  font-family: var(--font-family);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -656,7 +703,7 @@ body,
   justify-content: center;
   align-items: flex-start;
   padding-top: 12vh;
-  background: rgb(0 0 0 / 35%);
+  background: var(--backdrop);
 }
 
 .palette-backdrop[hidden] {
@@ -671,7 +718,7 @@ body,
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-raised);
-  box-shadow: 0 16px 48px rgb(0 0 0 / 50%);
+  box-shadow: 0 16px 48px var(--shadow);
   overflow: hidden;
 }
 
@@ -707,7 +754,7 @@ body,
 }
 
 .palette-row.selected {
-  background: rgb(108 182 255 / 14%);
+  background: var(--selected);
 }
 
 .palette-label {

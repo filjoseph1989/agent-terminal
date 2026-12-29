@@ -9,7 +9,11 @@ import {
 import { getChunks, unifiedMergeView } from "@codemirror/merge";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
-import { LanguageDescription, syntaxHighlighting } from "@codemirror/language";
+import {
+  defaultHighlightStyle,
+  LanguageDescription,
+  syntaxHighlighting,
+} from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import {
@@ -23,6 +27,7 @@ import {
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 
+import { appearance, onAppearance, type Theme } from "./appearance";
 import { changeMarkers, setChangeMarkers } from "./changeMarkers";
 import type { ChangeMarkers, FileContents } from "./ipc";
 import {
@@ -33,24 +38,37 @@ import {
   type LinkTarget,
 } from "./markdown";
 
-const theme = EditorView.theme(
-  {
-    "&": { height: "100%", backgroundColor: "var(--bg)", color: "var(--fg)" },
-    ".cm-scroller": {
-      fontFamily: '"JetBrains Mono", Menlo, monospace',
-      fontSize: "var(--font-size)",
+/** Colours come from the CSS variables, so they follow the light or dark theme. */
+const baseTheme = (dark: boolean): Extension =>
+  EditorView.theme(
+    {
+      "&": { height: "100%", backgroundColor: "var(--bg)", color: "var(--fg)" },
+      ".cm-scroller": {
+        fontFamily: "var(--font-family)",
+        fontSize: "var(--font-size)",
+      },
+      ".cm-gutters": {
+        backgroundColor: "var(--bg)",
+        color: "var(--fg-dim)",
+        borderRight: "1px solid var(--border)",
+      },
+      ".cm-activeLine, .cm-activeLineGutter": {
+        backgroundColor: "var(--active-line)",
+      },
+      "&.cm-focused": { outline: "none" },
+      ".cm-cursor": { borderLeftColor: "var(--fg)" },
     },
-    ".cm-gutters": {
-      backgroundColor: "var(--bg)",
-      color: "var(--fg-dim)",
-      borderRight: "1px solid var(--border)",
-    },
-    ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "#ffffff08" },
-    "&.cm-focused": { outline: "none" },
-    ".cm-cursor": { borderLeftColor: "var(--fg)" },
-  },
-  { dark: true },
-);
+    { dark },
+  );
+
+/** The editor's look and syntax colours for `theme`. */
+function themeExtension(theme: Theme): Extension {
+  const dark = theme === "dark";
+  return [
+    baseTheme(dark),
+    syntaxHighlighting(dark ? oneDarkHighlightStyle : defaultHighlightStyle),
+  ];
+}
 
 /** CodeMirror splits lines on `\r\n`, `\r` and `\n` and joins them with `\n`. */
 function normalize(text: string): string {
@@ -102,6 +120,8 @@ export class EditorPanel {
   private rendering = false;
   private readonly banner = document.createElement("div");
   private readonly language = new Compartment();
+  /** Holds the light or dark look, swapped when the theme changes. */
+  private readonly look = new Compartment();
   /** Holds the diff view while previewing a proposed edit. */
   private readonly diff = new Compartment();
   private readonly view: EditorView;
@@ -211,6 +231,11 @@ export class EditorPanel {
     this.view = new EditorView({
       parent: this.host,
       state: this.createState("", false),
+    });
+    onAppearance(({ theme }) => {
+      this.view.dispatch({
+        effects: this.look.reconfigure(themeExtension(theme)),
+      });
     });
     // Switching to another app is a natural moment to have everything on disk.
     window.addEventListener("blur", () => {
@@ -602,7 +627,7 @@ export class EditorPanel {
       highlightActiveLineGutter(),
       drawSelection(),
       highlightSelectionMatches(),
-      syntaxHighlighting(oneDarkHighlightStyle),
+      this.look.of(themeExtension(appearance().theme)),
       this.language.of([]),
       this.diff.of([]),
       EditorState.readOnly.of(!editable),
@@ -625,7 +650,6 @@ export class EditorPanel {
           },
         },
       ]),
-      theme,
     ];
     if (editable) {
       extensions.push(

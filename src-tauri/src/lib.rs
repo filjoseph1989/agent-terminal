@@ -10,6 +10,7 @@ mod ipc;
 mod listing;
 mod login_path;
 mod pty;
+mod settings;
 mod shell_integration;
 mod watch;
 mod window;
@@ -82,6 +83,7 @@ pub fn run() {
             files::write_file,
             files::save_image,
             listing::list_dir,
+            settings::ensure_settings,
             git::git_markers,
             git::git_changed_files,
             git::project_files,

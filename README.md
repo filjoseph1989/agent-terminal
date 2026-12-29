@@ -62,24 +62,40 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - The title bar shows the current folder on the right, with its folder and file counts after `ls`.
 - Each new window opens with a short welcome: a greeting for the time of day, the version and a few tips.
 - ⌘+ / ⌘− / ⌘0 change the text size in every window.
+- **Settings** in `~/.config/agent-terminal/settings.json` (⌘, opens it in the editor; created on first launch). Saving applies them to every window; a bad value is reported and falls back to its default.
+
+  ```json
+  {
+    "theme": "dark",
+    "fontFamily": "JetBrains Mono",
+    "fontSize": 13
+  }
+  ```
+
+  - `theme`: `"dark"`, `"light"`, or `"system"` to follow macOS.
+  - `fontFamily`: any installed font, for the terminals and editor (falls back to JetBrains Mono, then Menlo).
+  - `fontSize`: 9–28, the starting size and where ⌘0 goes back to.
+
 - Starts in under a second; the app is about 5 MB.
 
 ## Keyboard shortcuts
 
-| Key          | What it does                                                     |
-| ------------ | ---------------------------------------------------------------- |
-| ↑ / ↓        | Command history (per launch folder)                              |
-| Tab          | Completes paths, including after `view` and `edit`               |
-| Ctrl+C       | Clears the line; on an empty line, interrupts Claude             |
-| Ctrl+Space   | Cycles the mode: auto → shell → agent                            |
-| Option       | Works as Meta                                                    |
-| ⌘J           | Shows or hides the Claude pane                                   |
-| ⌘F           | Searches inside the open file                                    |
-| ⌘S           | Saves the file you're editing                                    |
-| Esc          | Closes the editor panel                                          |
-| ⌘+ / ⌘− / ⌘0 | Text size bigger, smaller or reset, in every window (remembered) |
-| ⌘-click      | Opens a web, mailto or tel link in your browser                  |
-| ⌘W / ⌘Q      | Closes the window / quits, saving unsaved edits first            |
+| Key          | What it does                                             |
+| ------------ | -------------------------------------------------------- |
+| ↑ / ↓        | Command history (per launch folder)                      |
+| Tab          | Completes paths, including after `view` and `edit`       |
+| Ctrl+C       | Clears the line; on an empty line, interrupts Claude     |
+| Ctrl+Space   | Cycles the mode: auto → shell → agent                    |
+| Option       | Works as Meta                                            |
+| ⌘J           | Shows or hides the Claude pane                           |
+| ⌘K           | Command palette: actions, recent files and project files |
+| ⌘,           | Opens the settings file                                  |
+| ⌘F           | Searches inside the open file                            |
+| ⌘S           | Saves the file you're editing                            |
+| Esc          | Closes the editor panel                                  |
+| ⌘+ / ⌘− / ⌘0 | Text size bigger, smaller or back to the settings size   |
+| ⌘-click      | Opens a web, mailto or tel link in your browser          |
+| ⌘W / ⌘Q      | Closes the window / quits, saving unsaved edits first    |
 
 ## Install
 
