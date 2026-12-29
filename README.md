@@ -81,7 +81,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
   }
   ```
 
-  - `theme`: `"dark"` (blue accents), `"light"` (white with a warm orange accent), or `"system"` to follow macOS.
+  - `theme`: `"dark"` (dark cards on slate, blue accents), `"light"` (white cards on a soft peach background, orange accent), or `"system"` to follow macOS. In both, the terminal panes, editor, Claude pane and prompt line are rounded cards with small gaps between them (where the prompt line and the cards above it face each other, the corners are square); drag a gap to resize.
   - `fontFamily`: any installed font, for the terminals and editor (falls back to JetBrains Mono, then Menlo).
   - `fontSize`: 9–28, the starting size and where ⌘0 goes back to.
 

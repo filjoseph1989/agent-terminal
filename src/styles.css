@@ -24,6 +24,12 @@
   --stripe: #ffffff05;
   --line-added: #8ddb8c14;
   --line-modified: #e0b85a14;
+  /* The window behind the cards (terminal panes, editor, Claude pane, prompt line). */
+  --canvas: #1b2029;
+  --card-shadow: none;
+  --card-radius: 10px;
+  /* Space between cards, and the draggable dividers. */
+  --gap: 6px;
 
   color-scheme: dark;
   --font-size: 13px;
@@ -33,7 +39,7 @@
   font-family: var(--font-family);
   font-size: var(--font-size);
   color: var(--fg);
-  background-color: var(--bg);
+  background-color: var(--canvas);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -64,6 +70,8 @@
   --stripe: #c2410c06;
   --line-added: #2f7d321a;
   --line-modified: #a15c001a;
+  --canvas: #f3dccb;
+  --card-shadow: 0 1px 2px rgb(120 70 30 / 12%);
 
   color-scheme: light;
 }
@@ -103,6 +111,46 @@ body,
 .layout {
   display: flex;
   flex-direction: column;
+  gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
+  box-sizing: border-box;
+}
+
+/* Each area is a rounded card on the canvas. */
+.terminal-pane,
+.editor-panel,
+.agent-pane,
+.prompt {
+  overflow: hidden;
+  border-radius: var(--card-radius);
+  background: var(--bg);
+  box-shadow: var(--card-shadow);
+}
+
+/* While the prompt line shows, the corners facing it across the gap are square: its
+   top corners, and the bottom corners of the cards right above it (the editor, the
+   Claude pane, and the terminal panes at the bottom of the split when the Claude pane
+   is hidden). */
+.layout:has(> .prompt:not([hidden])) {
+  & > .prompt {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  & .editor-panel,
+  & .agent-pane,
+  & .terminal-pane {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  /* Panes above another pane, or above the Claude pane, keep their round bottom. */
+  & .split-column > :not(:last-child) .terminal-pane,
+  & .split-column > .terminal-pane:not(:last-child),
+  & .layout-main:has(> .agent-pane:not([hidden])) .terminal-pane {
+    border-bottom-left-radius: var(--card-radius);
+    border-bottom-right-radius: var(--card-radius);
+  }
 }
 
 .layout-body {
@@ -123,20 +171,15 @@ body,
   flex: none;
 }
 
+/* The gaps between cards are the dividers. */
 .layout-divider-vertical {
-  width: 5px;
-  margin: 0 -2px;
+  width: var(--gap);
   cursor: col-resize;
-  background: linear-gradient(var(--border), var(--border)) center / 1px 100%
-    no-repeat;
 }
 
 .layout-divider-horizontal {
-  height: 5px;
-  margin: -2px 0;
+  height: var(--gap);
   cursor: row-resize;
-  background: linear-gradient(var(--border), var(--border)) center / 100% 1px
-    no-repeat;
 }
 
 .layout-divider[hidden],
@@ -505,19 +548,13 @@ body,
 }
 
 .split-row > .split-divider {
-  width: 5px;
-  margin: 0 -2px;
+  width: var(--gap);
   cursor: col-resize;
-  background: linear-gradient(var(--border), var(--border)) center / 1px 100%
-    no-repeat;
 }
 
 .split-column > .split-divider {
-  height: 5px;
-  margin: -2px 0;
+  height: var(--gap);
   cursor: row-resize;
-  background: linear-gradient(var(--border), var(--border)) center / 100% 1px
-    no-repeat;
 }
 
 .terminal-pane {
@@ -526,15 +563,13 @@ body,
   padding: 6px 8px;
 }
 
-/* With several panes, the ones the prompt line isn't typing into are dimmed. */
-.splits.multi .terminal-pane:not(.active) {
+/* With several panes, the text of those the prompt line isn't typing into is dimmed. */
+.splits.multi .terminal-pane:not(.active) .xterm {
   opacity: 0.55;
 }
 
 .prompt {
   flex: none;
-  border-top: 1px solid var(--border);
-  background: var(--bg-raised);
   padding: 6px 10px 8px;
 }
 
@@ -684,9 +719,7 @@ body,
   gap: 16px;
   height: 28px;
   /* Room for the window buttons on the left. */
-  padding: 0 14px 0 78px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
+  padding: 0 8px 0 72px;
   font-family:
     -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, sans-serif;
   font-size: 12px;
