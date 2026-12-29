@@ -138,6 +138,20 @@ export interface ChangeMarkers {
   deletedAfter: number[];
 }
 
+/** The lines (1-based) one applied GitButler branch changed in a file. */
+export interface BranchLines {
+  branch: string;
+  lines: number[];
+}
+
+/**
+ * Lines of a file each applied GitButler branch changed, in `but status` order, or
+ * `null` outside a GitButler project.
+ */
+export function gitBranchLines(path: string): Promise<BranchLines[] | null> {
+  return invoke<BranchLines[] | null>("git_branch_lines", { path });
+}
+
 /** Change markers for a file, or `null` when it isn't in a git repository. */
 export function gitMarkers(path: string): Promise<ChangeMarkers | null> {
   return invoke<ChangeMarkers | null>("git_markers", { path });
