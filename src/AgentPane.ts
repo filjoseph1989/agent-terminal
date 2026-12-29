@@ -85,10 +85,13 @@ export class AgentPane {
     this.element.hidden = true;
   }
 
-  /** Shows the pane, starting `claude` if needed, and gives it the keys. */
+  /**
+   * Shows the pane, starting `claude` if needed, and gives it the keys. While the
+   * continue-or-new question waits, the pane stays hidden: it would only be empty.
+   */
   async open(): Promise<void> {
-    this.show();
     await this.ensureRunning();
+    this.show();
     this.focus();
   }
 
@@ -107,8 +110,8 @@ export class AgentPane {
    * sending it early would answer the question with Enter.
    */
   async ask(text: string): Promise<void> {
-    this.show();
     const running = await this.ensureRunning();
+    this.show();
     if (!running.isReady) {
       this.focus();
       await running.ready;
@@ -160,6 +163,8 @@ export class AgentPane {
       throw new StartCancelled();
     }
     this.startNew = false;
+    // Shown now, so Claude's own startup questions ("Trust this folder?") can be answered.
+    this.show();
     this.element.replaceChildren();
     const host = document.createElement("div");
     host.className = "agent-terminal";
