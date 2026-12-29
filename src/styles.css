@@ -9,6 +9,8 @@
   --purple: #dcbdfb;
   --yellow: #e0b85a;
   --red: #f47067;
+  /* Highlights: links, the open file, palette matches. */
+  --accent: #6cb6ff;
   --heading: #f0f3f6;
   --active-line: #ffffff08;
   --selected: rgb(108 182 255 / 14%);
@@ -35,31 +37,33 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Light theme (settings "theme": "light", or "system" in light mode). */
+/* Light theme (settings "theme": "light", or "system" in light mode): white with a warm
+   orange accent. */
 :root[data-theme="light"] {
   --bg: #ffffff;
-  --bg-raised: #f6f8fa;
-  --border: #d0d7de;
-  --fg: #1f2328;
-  --fg-dim: #656d76;
-  --blue: #0969da;
-  --green: #1a7f37;
-  --purple: #8250df;
-  --yellow: #9a6700;
-  --red: #cf222e;
-  --heading: #1f2328;
-  --active-line: #0000000a;
-  --selected: rgb(9 105 218 / 12%);
-  --banner: #fff8c5;
-  --checker-a: #eaeef2;
+  --bg-raised: #faf7f4;
+  --border: #e6ded7;
+  --fg: #1f1c1a;
+  --fg-dim: #6e6760;
+  --accent: #c2410c;
+  --blue: #1d64c4;
+  --green: #2f7d32;
+  --purple: #8a3fb8;
+  --yellow: #a15c00;
+  --red: #c8281e;
+  --heading: #1f1c1a;
+  --active-line: #c2410c0a;
+  --selected: rgb(194 65 12 / 11%);
+  --banner: #fff0e0;
+  --checker-a: #f1ebe5;
   --checker-b: #ffffff;
-  --shadow: rgb(140 149 159 / 30%);
-  --backdrop: rgb(255 255 255 / 40%);
+  --shadow: rgb(120 90 60 / 22%);
+  --backdrop: rgb(255 250 245 / 45%);
   --thumb: #0000001f;
   --thumb-hover: #00000038;
-  --stripe: #00000005;
-  --line-added: #1a7f371a;
-  --line-modified: #9a67001a;
+  --stripe: #c2410c06;
+  --line-added: #2f7d321a;
+  --line-modified: #a15c001a;
 
   color-scheme: light;
 }
@@ -185,7 +189,7 @@ body,
 
 .editor-title {
   overflow: hidden;
-  color: var(--blue);
+  color: var(--accent);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -328,7 +332,7 @@ body,
 }
 
 .editor-switch button:focus-visible {
-  outline: 1px solid var(--blue);
+  outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
 
@@ -407,7 +411,7 @@ body,
 }
 
 .markdown-body a {
-  color: var(--blue);
+  color: var(--accent);
   text-decoration: none;
   cursor: pointer;
 }
@@ -767,7 +771,7 @@ body,
 
 .palette-label mark {
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   font-weight: 600;
 }
 
