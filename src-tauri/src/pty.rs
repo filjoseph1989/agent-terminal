@@ -148,7 +148,8 @@ impl PtyManager {
     }
 }
 
-/// Starts the user's login shell in the window's folder.
+/// Starts the user's login shell in `cwd`, or the window's folder when `cwd` is absent
+/// or no longer a folder (a split pane starts where the pane it came from is).
 #[tauri::command]
 pub fn pty_spawn(
     window: WebviewWindow,
@@ -156,10 +157,15 @@ pub fn pty_spawn(
     dirs: State<'_, Dirs>,
     cols: u16,
     rows: u16,
+    cwd: Option<String>,
     on_data: Channel,
 ) -> CmdResult<PtyId> {
     let mut cmd = CommandBuilder::new_default_prog();
-    cmd.cwd(dirs.launch(window.label()));
+    let start = cwd
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_dir())
+        .unwrap_or_else(|| dirs.launch(window.label()));
+    cmd.cwd(start);
     install_shell_integration(&window, &mut cmd);
     manager.start(&window, manager.allocate_id(), cmd, (cols, rows), on_data)
 }

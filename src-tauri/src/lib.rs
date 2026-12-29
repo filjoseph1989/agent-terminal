@@ -78,6 +78,7 @@ pub fn run() {
             cwd::app_info,
             clipboard::copy_text,
             closing::close_ready,
+            closing::close_window,
             complete::complete_path,
             files::read_file,
             files::write_file,

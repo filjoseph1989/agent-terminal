@@ -31,6 +31,15 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - ⌘-click opens web links in your browser.
 - `clear` clears the screen.
 
+### Split panes
+
+- **⌘D** opens a new shell to the right of the active pane, **⌘⇧D** below it. The new shell starts in the active pane's folder. In the editor, ⌘D keeps its usual job (select the next match), so split from the terminal or the prompt line, or with the ⌘K palette.
+- **The active pane** is the one the prompt line types into; `ls`, `diff`, Tab completion and the title bar follow it, and the other panes are dimmed. Click a pane, or use **⌥⌘ + arrow keys**, to make it active.
+- **Resize** by dragging a divider. Splitting a row again adds an equal third pane instead of nesting.
+- **⌘W** or `exit` closes the active pane, and the pane beside it takes its space. On the last pane, ⌘W closes the window, saving unsaved edits first. **Close Window** is on **⌘⇧W** in the menu.
+- The Claude pane and the editor are shared by all panes, and the file open in the editor is marked in every pane's lists.
+- Pane sizes aren't saved yet: a new window opens with one pane.
+
 ### Editor panel
 
 - `view <file>[:line]` opens it read-only; `edit <file>[:line]` opens it editable. `-f` allows files outside the launch folder. `close` or Esc closes it. The panel is resizable.
@@ -38,7 +47,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - A yellow `●` in the header marks unsaved edits. If they can't be saved, the first Esc only warns and a second Esc discards them; another file can't be opened until then.
 - **Git change colours:** added and modified lines are tinted, with deletion markers in the gutter, refreshed live as the file changes.
 - **Autosave** 1 second after you stop typing, and before closing, opening another file or switching apps. ⌘S saves at once.
-- **Nothing lost on quit:** the close button, ⌘W and ⌘Q save unsaved edits first. If they can't be saved (a conflict or an error), the window stays open with a warning; closing again discards them.
+- **Nothing lost on quit:** the close button, ⌘W on the last pane, ⌘⇧W and ⌘Q save unsaved edits first. If they can't be saved (a conflict or an error), the window stays open with a warning; closing again discards them.
 - **Safe saves:** atomic writes that keep permissions and CRLF line endings, and a refusal to save non-UTF-8 files. If the file changes on disk while you have unsaved edits, a banner offers **Reload** or **Keep mine**.
 - **Markdown** files open rendered, with a **Preview / Edit** switch: tables, task lists, code, local images, links that open in your browser or the editor, and `#anchor` scrolling. The HTML is sanitized.
 - **Images** (PNG, JPG, GIF, WebP, SVG in your home folder) open as a picture, fitted to the panel on a checkerboard, with their size in the header. They reload when the file changes.
@@ -95,7 +104,10 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 | Esc          | Closes the editor panel                                  |
 | ⌘+ / ⌘− / ⌘0 | Text size bigger, smaller or back to the settings size   |
 | ⌘-click      | Opens a web, mailto or tel link in your browser          |
-| ⌘W / ⌘Q      | Closes the window / quits, saving unsaved edits first    |
+| ⌘D / ⌘⇧D     | Splits the active pane right / down (not in the editor)  |
+| ⌥⌘ + arrows  | Moves to the pane in that direction                      |
+| ⌘W           | Closes the active pane, or the window on the last pane   |
+| ⌘⇧W / ⌘Q     | Closes the window / quits, saving unsaved edits first    |
 
 ## Install
 
@@ -122,11 +134,10 @@ Needs Rust, Node, pnpm and the `claude` CLI (signed in).
 
 ## Not built yet
 
-- Themes, and a settings file (extra `claude` flags, keybindings)
-- Tabs or split panes, and a ⌘K command palette
+- More settings (extra `claude` flags, keybindings)
+- Tabs
 - GitButler support: colour changed lines by virtual branch
 - A `/usage` button
-- Image preview in the editor
 
 ## Known issues
 
