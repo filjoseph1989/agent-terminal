@@ -50,7 +50,7 @@ describe("names", () => {
     expect(safeName("evil\u001b]0;x\u0007")).toBe("evil?]0;x?");
   });
 
-  it("puts .. first, then folders, then files, hidden ones last in each", () => {
+  it("puts .. first, then folders, then files, hidden ones first in each", () => {
     const names = sortEntries([
       ...["b", "A", "file10", "..", ".env", "file2"].map((n) => entry(n)),
       entry("src", { kind: "dir" }),
@@ -59,14 +59,14 @@ describe("names", () => {
     ]).map((e) => e.name);
     expect(names).toEqual([
       "..",
+      ".git",
       "App",
       "src",
-      ".git",
+      ".env",
       "A",
       "b",
       "file2",
       "file10",
-      ".env",
     ]);
   });
 
