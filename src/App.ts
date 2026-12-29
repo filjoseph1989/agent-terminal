@@ -353,8 +353,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
   term.attachCustomKeyEventHandler((event) => {
     if (!idle || event.type !== "keydown" || event.metaKey) return true;
     prompt.focus();
-    if (event.key.length === 1 && !event.ctrlKey && !event.altKey)
+    if (event.key.length === 1 && !event.ctrlKey && !event.altKey) {
+      // The browser would type this key again into the now-focused prompt ("ls" → "lls").
+      event.preventDefault();
       prompt.insert(event.key);
+    }
     return false;
   });
 
