@@ -24,7 +24,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 
 - Your real zsh login shell in a PTY, with your own `~/.zshrc`, aliases, functions and nvm. It's rendered with WebGL, and shell integration (prompt, command and folder tracking) is injected without touching your zsh config.
 - Each command in the scrollback has a dim `❯` in front of it.
-- **Clickable `ls`:** `..`, folders and files, each with its [Catppuccin](https://github.com/catppuccin/vscode-icons) file icon (special folders like `src/` and `.git/`, files by name and type; dotfiles dimmed and listed last). Each list replaces the previous one on a clean screen. Click a folder to go into it and list it; click a file to open it in the editor. Pipes, globs and flags like `-t` run the real `ls`.
+- **Clickable `ls`:** `..`, folders and files, each with its [Catppuccin](https://github.com/catppuccin/vscode-icons) file icon (special folders like `src/` and `.git/`, files by name and type; dotfiles dimmed and listed last). Each list replaces the previous one on a clean screen. Click a folder, or type a plain `cd <folder>`, to go into it and list it; click a file to open it in the editor. Pipes, globs and flags like `-t` run the real `ls`.
 - **Clickable `diff`:** with no arguments, lists uncommitted files with their git status; click through them one by one.
 - **Right-click a name** in the `ls` or `diff` list for **Copy Full Path** or **Copy Relative Path** (from the current folder), alongside the usual Copy.
 - ⌘-click opens web links in your browser.

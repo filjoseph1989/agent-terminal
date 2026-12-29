@@ -104,6 +104,18 @@ export function looksLikeEnglish(text: string): boolean {
   );
 }
 
+/** Shell operators that chain or redirect: a line with one does more than `cd`. */
+const SHELL_CONTROL = /[;&|<>`\n]|\$\(/;
+
+/**
+ * True for a line that only changes folder (`cd`, `cd -`, `cd ..`, `cd "my dir"`), so
+ * the app can list the new folder once it succeeds. `cd x && make` is not.
+ */
+export function isPlainCd(text: string): boolean {
+  const line = text.trim();
+  return /^cd(\s|$)/.test(line) && !SHELL_CONTROL.test(line);
+}
+
 /** Returns where `input` should go, or `null` for an empty line. */
 export function route(input: string, ctx: RouterContext): Route | null {
   const text = input.trim();

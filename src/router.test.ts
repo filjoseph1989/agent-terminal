@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { looksLikeEnglish, route, type Mode } from "./router";
+import { isPlainCd, looksLikeEnglish, route, type Mode } from "./router";
 
 const commands = new Set([
   "git",
@@ -116,5 +116,32 @@ describe("looksLikeEnglish", () => {
     expect(looksLikeEnglish("git push origin main?")).toBe(true);
     expect(looksLikeEnglish("make it faster, please.")).toBe(true);
     expect(looksLikeEnglish("cd ../the folder")).toBe(false);
+  });
+});
+
+describe("isPlainCd", () => {
+  it("accepts lines that only change folder", () => {
+    for (const line of [
+      "cd",
+      "cd ..",
+      "cd -",
+      " cd src ",
+      'cd "my dir"',
+      "cd -- /tmp",
+      "cd $HOME",
+    ])
+      expect(isPlainCd(line), line).toBe(true);
+  });
+
+  it("rejects chained, redirected or other commands", () => {
+    for (const line of [
+      "cd x && make",
+      "cd x; ls -la",
+      "cd x | cat",
+      "cd $(pwd)",
+      "cdk deploy",
+      "ls",
+    ])
+      expect(isPlainCd(line), line).toBe(false);
   });
 });
