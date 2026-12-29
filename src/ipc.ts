@@ -38,6 +38,8 @@ export interface FileContents {
   text: string;
   /** True when the file is too big for syntax highlighting. */
   plain: boolean;
+  /** An image: the panel shows the file itself, and `text` is empty. */
+  image: boolean;
 }
 
 export interface FileError {
@@ -61,7 +63,7 @@ export function isFileError(value: unknown): value is FileError {
   );
 }
 
-/** Reads a text file. `path` is relative to `cwd`. Rejects with a {@link FileError}. */
+/** Reads a text file, or marks an image. `path` is relative to `cwd`. Rejects with a {@link FileError}. */
 export function readFile(
   cwd: string,
   path: string,

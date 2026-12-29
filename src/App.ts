@@ -447,7 +447,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
         );
         return;
       }
-      const markers = await gitMarkers(file.path);
+      const markers = file.image ? null : await gitMarkers(file.path);
       await editor.open(file, markers, { line, editable });
       await watchFile(file.path);
     } catch (err) {
@@ -512,9 +512,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
       }
       // A new file: compare against nothing.
       const display = displayPath(request.filePath, home);
-      current = { path: request.filePath, display, text: "", plain: false };
+      current = {
+        path: request.filePath,
+        display,
+        text: "",
+        plain: false,
+        image: false,
+      };
     }
     if (step !== previewStep) return;
+    // An image (e.g. an SVG Claude rewrites) has no text here to compare against.
+    if (current.image) return;
     const proposal = propose(request, current.text);
     if (!proposal.ok) {
       prompt.notify(`Can't preview Claude's edit: ${proposal.reason}.`);
