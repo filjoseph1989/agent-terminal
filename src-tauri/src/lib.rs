@@ -5,6 +5,7 @@ mod complete;
 mod cwd;
 mod files;
 mod git;
+mod gitbutler;
 mod hook;
 mod ipc;
 mod listing;
@@ -86,6 +87,7 @@ pub fn run() {
             listing::list_dir,
             settings::ensure_settings,
             git::git_markers,
+            gitbutler::git_branch_lines,
             git::git_changed_files,
             git::project_files,
             pty::pty_spawn,

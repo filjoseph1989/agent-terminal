@@ -687,6 +687,42 @@ body,
 }
 
 /* Git change markers in the editor (see changeMarkers.ts). */
+/* GitButler branch bars (branchMarkers.ts), left of the line numbers. */
+.cm-branch-gutter .cm-gutterElement {
+  display: flex;
+  justify-content: center;
+  width: 7px;
+}
+
+.cm-branch-bar {
+  width: 3px;
+  border-radius: 1.5px;
+}
+
+/* The legend in the editor header: a dot in each branch's colour, then its name. */
+.editor-branches {
+  display: flex;
+  gap: 10px;
+  overflow: hidden;
+  color: var(--fg-dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.editor-branches[hidden] {
+  display: none;
+}
+
+.editor-branch::before {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--branch-color);
+  content: "";
+}
+
 .cm-change-gutter .cm-gutterElement {
   padding: 0 4px;
 }
