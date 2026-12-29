@@ -61,7 +61,6 @@ export class PromptLine {
   private readonly hints = element("div", "prompt-hints");
   private readonly choiceBar = element("div", "prompt-choice");
   private pendingChoice: PendingChoice | null = null;
-  private readonly cwd = element("span", "prompt-cwd");
   private readonly status = element("span", "prompt-status");
   private readonly badge = element("span", "prompt-badge");
   private readonly agent = element("span", "prompt-agent");
@@ -72,14 +71,8 @@ export class PromptLine {
     const row = element("div", "prompt-row");
     const caret = element("span", "prompt-caret");
     caret.textContent = "›";
-    row.append(
-      this.cwd,
-      this.status,
-      this.agent,
-      this.badge,
-      caret,
-      this.input,
-    );
+    // The folder isn't repeated here: the title bar shows it.
+    row.append(this.status, this.agent, this.badge, caret, this.input);
     this.choiceBar.hidden = true;
     this.element.append(this.notice, this.hints, this.choiceBar, row);
 
@@ -111,10 +104,6 @@ export class PromptLine {
   setMode(mode: Mode): void {
     this.mode = mode;
     this.updateBadge();
-  }
-
-  setCwd(text: string): void {
-    this.cwd.textContent = text;
   }
 
   /** Shows a red marker for a failed command; hides it for 0 or unknown. */
