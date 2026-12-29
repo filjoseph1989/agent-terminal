@@ -483,10 +483,52 @@ body,
   background: var(--stripe);
 }
 
-.terminal-pane {
+/* Split panes (splitView.ts): each child's flex is set inline. */
+.splits,
+.split {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.splits {
   flex: 1;
+}
+
+.split-column {
+  flex-direction: column;
+}
+
+.split-divider {
+  z-index: 1;
+  flex: none;
+}
+
+.split-row > .split-divider {
+  width: 5px;
+  margin: 0 -2px;
+  cursor: col-resize;
+  background: linear-gradient(var(--border), var(--border)) center / 1px 100%
+    no-repeat;
+}
+
+.split-column > .split-divider {
+  height: 5px;
+  margin: -2px 0;
+  cursor: row-resize;
+  background: linear-gradient(var(--border), var(--border)) center / 100% 1px
+    no-repeat;
+}
+
+.terminal-pane {
+  min-width: 0;
   min-height: 0;
   padding: 6px 8px;
+}
+
+/* With several panes, the ones the prompt line isn't typing into are dimmed. */
+.splits.multi .terminal-pane:not(.active) {
+  opacity: 0.55;
 }
 
 .prompt {

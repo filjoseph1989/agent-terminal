@@ -15,6 +15,7 @@ const PTY_EXIT_EVENT = "pty-exit";
 const FILE_CHANGED_EVENT = "file-changed";
 const AGENT_HOOK_EVENT = "agent-hook";
 const SAVE_BEFORE_CLOSE_EVENT = "save-before-close";
+const CLOSE_PANE_EVENT = "close-pane";
 
 export interface AppInfo {
   launchDir: string;
@@ -182,6 +183,16 @@ export function onSaveBeforeClose(handler: () => void): Promise<UnlistenFn> {
   return getCurrentWebviewWindow().listen(SAVE_BEFORE_CLOSE_EVENT, handler);
 }
 
+/** ⌘W: the page closes its active pane, or calls {@link closeWindow} for the last one. */
+export function onClosePane(handler: () => void): Promise<UnlistenFn> {
+  return getCurrentWebviewWindow().listen(CLOSE_PANE_EVENT, handler);
+}
+
+/** Closes this window like its close button (unsaved edits are saved first). */
+export function closeWindow(): Promise<void> {
+  return invoke("close_window");
+}
+
 /** Answers `onSaveBeforeClose`: close the window, or `keep` it open. */
 export function closeReady(keep: boolean): Promise<void> {
   return invoke("close_ready", { keep });
@@ -199,16 +210,25 @@ export function onFileChanged(
   );
 }
 
-/** Starts the user's login shell. Output arrives as raw bytes on `onData`. */
+/**
+ * Starts the user's login shell in `cwd` (the window's folder when omitted or gone).
+ * Output arrives as raw bytes on `onData`.
+ */
 export function ptySpawn(
   cols: number,
   rows: number,
   onData: (data: Uint8Array) => void,
+  cwd?: string,
 ): Promise<PtyId> {
   const channel = new Channel<ArrayBuffer>((buffer) => {
     onData(new Uint8Array(buffer));
   });
-  return invoke<PtyId>("pty_spawn", { cols, rows, onData: channel });
+  return invoke<PtyId>("pty_spawn", {
+    cols,
+    rows,
+    cwd: cwd ?? null,
+    onData: channel,
+  });
 }
 
 /** Whether Claude Code has an earlier session in the folder `cwd` to continue. */
