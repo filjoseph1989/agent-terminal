@@ -41,7 +41,7 @@ import { displayPath, shellQuote } from "./paths";
 import { editRequest, propose, type EditRequest } from "./proposedEdit";
 import { showPathMenu } from "./pathMenu";
 import { PromptLine, type AgentStatus } from "./PromptLine";
-import { route, type Mode } from "./router";
+import { isPlainCd, route, type Mode } from "./router";
 import { attachShellIntegration } from "./shellIntegration";
 import { createTerminal } from "./TerminalView";
 import { TitleBar } from "./titleBar";
@@ -63,7 +63,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let cwd = launchDir;
   let commands = new Set<string>();
   let idle = false;
-  /** Set by a folder click: list the folder once `cd` has finished. */
+  /** Set by a folder click or a plain `cd`: list the folder once `cd` has succeeded. */
   let listAfterCd = false;
   let lastOutputAt = 0;
 
@@ -238,7 +238,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       attachShellIntegration(term, {
         promptStart: () => {
           setIdle(true);
-          // After a folder click's `cd`, list the new folder once the prompt has drawn.
+          // After a folder click or a plain `cd`, list the new folder once the prompt has drawn.
           if (listAfterCd) {
             listAfterCd = false;
             whenQuiet(() => {
@@ -251,6 +251,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
         },
         commandDone: (code) => {
           prompt.setExitCode(code);
+          // A failed `cd` (no such folder) leaves the error on screen instead of a list.
+          if (code) listAfterCd = false;
         },
         cwd: (path) => {
           // Reported after every command; only a real change clears the title bar's counts.
@@ -326,6 +328,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
     switch (target.kind) {
       case "shell":
+        listAfterCd = isPlainCd(target.text);
         session.send(`${target.text}\r`);
         break;
       case "builtin":
