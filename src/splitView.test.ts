@@ -186,4 +186,46 @@ describe("SplitView", () => {
       expect(vertical.defaultPrevented).toBe(false);
     });
   });
+  it("reports each column's panes and sizes, and applies them back", () => {
+    const b = pane("b");
+    const c = pane("c");
+    view.split(first, b, "right");
+    view.split(b, c, "down");
+    const names = view
+      .shape()
+      .map((column) => column.panes.map(({ pane }) => pane.dataset.name));
+    expect(names).toEqual([["a"], ["b", "c"]]);
+
+    view.resize([
+      { grow: 3, width: 0.75, panes: [{ grow: 1 }] },
+      {
+        grow: 1,
+        width: 0.1,
+        panes: [{ grow: 2 }, { grow: 1 }],
+      },
+    ]);
+    const sizes = view.shape().map(({ grow, width, panes }) => ({
+      grow,
+      width,
+      panes: panes.map((each) => each.grow),
+    }));
+    // A width below the smallest column is raised to it.
+    expect(sizes).toEqual([
+      { grow: 3, width: 0.75, panes: [1] },
+      { grow: 1, width: 0.25, panes: [2, 1] },
+    ]);
+  });
+
+  it("tells the app after a divider drag", () => {
+    const onResize = vi.fn();
+    const own = new SplitView(pane("x"), onResize);
+    document.body.replaceChildren(own.element);
+    own.split(parts(own).columns[0] as HTMLElement, pane("y"), "right");
+    const divider = own.element.querySelector(".split-divider") as HTMLElement;
+    divider.setPointerCapture = () => {};
+    divider.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1 }));
+    expect(onResize).not.toHaveBeenCalled();
+    divider.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 }));
+    expect(onResize).toHaveBeenCalledOnce();
+  });
 });
