@@ -158,10 +158,21 @@ pub async fn git_markers(path: String) -> Option<ChangeMarkers> {
     markers(Path::new(&path))
 }
 
-/// Uncommitted files in the repository containing `cwd`.
+/// `git status` arguments: the whole repository, where a new folder shows as one entry;
+/// or every file inside `folder` (relative to the repository root), one by one.
+fn status_args(folder: Option<&str>) -> Vec<&str> {
+    let mut args = vec!["status", "--porcelain=v1", "-z"];
+    if let Some(folder) = folder {
+        args.extend(["--untracked-files=all", "--", folder]);
+    }
+    args
+}
+
+/// Uncommitted files in the repository containing `cwd`, or only those inside `folder`.
 #[tauri::command]
 pub async fn git_changed_files(
     cwd: String,
+    folder: Option<String>,
     dirs: State<'_, Dirs>,
 ) -> Result<Vec<ChangedFile>, String> {
     let dir = Path::new(&cwd);
@@ -173,7 +184,7 @@ pub async fn git_changed_files(
     };
     let root = git(dir, &["rev-parse", "--show-toplevel"]).ok_or_else(not_a_repo)?;
     let root = PathBuf::from(root.trim());
-    let status = git(&root, &["status", "--porcelain=v1", "-z"]).ok_or_else(not_a_repo)?;
+    let status = git(&root, &status_args(folder.as_deref())).ok_or_else(not_a_repo)?;
     Ok(parse_status(&status, &root))
 }
 
@@ -262,6 +273,22 @@ diff --git a/f b/f
         assert_eq!(
             parse_hunks("@@ -x +y @@\nnot a diff"),
             ChangeMarkers::default()
+        );
+    }
+
+    #[test]
+    fn lists_a_folder_file_by_file() {
+        assert_eq!(status_args(None), ["status", "--porcelain=v1", "-z"]);
+        assert_eq!(
+            status_args(Some("src/new/")),
+            [
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--",
+                "src/new/"
+            ]
         );
     }
 

@@ -5,7 +5,12 @@ import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
 import { appearance, onAppearance } from "./appearance";
 
 import { iconUrl } from "./fileIcons";
-import type { ChangedFile, DirEntry, Listing } from "./ipc";
+import {
+  isChangedFolder,
+  type ChangedFile,
+  type DirEntry,
+  type Listing,
+} from "./ipc";
 import { cellWidth, isHidden, label, safeName, sortEntries } from "./listing";
 import { OPEN_FILE_COLORS } from "./terminalThemes";
 
@@ -188,15 +193,24 @@ export class FileList {
     });
   }
 
-  /** Like {@link showListings}, for uncommitted files: status code, then a clickable path. */
+  /**
+   * Like {@link showListings}, for uncommitted files: status code, then a clickable path.
+   * New folders (`git status` shows them as one entry) are blue, like in `ls`; `folder`
+   * says the list is the files inside one of them.
+   */
   showChanges(
     command: string,
     files: readonly ChangedFile[],
     onOpen: (file: ChangedFile) => void,
+    folder?: string,
   ): void {
     this.begin(command);
     const count = `${files.length} changed file${files.length === 1 ? "" : "s"}`;
-    this.line(`${DIM}${count}, click one to open it:${RESET}`);
+    const scope = folder ? ` in ${safeName(folder)}` : "";
+    const hint = files.some(isChangedFolder)
+      ? "click one to open it, or a folder to see its files"
+      : "click one to open it";
+    this.line(`${DIM}${count}${scope}, ${hint}:${RESET}`);
     for (const file of files) {
       const status = `${statusColor(file.status)}${file.status.padEnd(2)}${RESET} `;
       const name = safeName(file.display);
@@ -204,11 +218,13 @@ export class FileList {
         this.line(`${status}${DIM}${name} (deleted)${RESET}`);
         continue;
       }
-      this.clickable(`${status}${name}`, {
+      const isFolder = isChangedFolder(file);
+      const color = isFolder ? BOLD_BLUE : "";
+      this.clickable(`${status}${color}${name}${RESET}`, {
         start: 3,
         width: cellWidth(name),
         title: file.path,
-        folder: false,
+        folder: isFolder,
         activate: () => {
           onOpen(file);
         },

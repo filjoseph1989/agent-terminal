@@ -165,9 +165,23 @@ export interface ChangedFile {
   status: string;
 }
 
-/** Uncommitted files in the repository containing `cwd`. Rejects with a message. */
-export function gitChangedFiles(cwd: string): Promise<ChangedFile[]> {
-  return invoke<ChangedFile[]>("git_changed_files", { cwd });
+/** A new folder in the changes, which `git status` lists as one entry. */
+export function isChangedFolder(file: ChangedFile): boolean {
+  return file.display.endsWith("/");
+}
+
+/**
+ * Uncommitted files in the repository containing `cwd`; with `folder` (a
+ * {@link ChangedFile.display} ending in `/`), every file inside it. Rejects with a message.
+ */
+export function gitChangedFiles(
+  cwd: string,
+  folder?: string,
+): Promise<ChangedFile[]> {
+  return invoke<ChangedFile[]>("git_changed_files", {
+    cwd,
+    folder: folder ?? null,
+  });
 }
 
 export interface CrashLogInfo {
