@@ -26,7 +26,19 @@ import {
 } from "./fontSize";
 import { History } from "./history";
 import { RecentFiles } from "./recentFiles";
-import { DEFAULT_SETTINGS_TEXT, parseSettings } from "./settings";
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_SETTINGS_TEXT,
+  parseSettings,
+  type Settings,
+} from "./settings";
+import {
+  actionFor,
+  formatShortcut,
+  keymap,
+  matches,
+  type ShortcutAction,
+} from "./shortcuts";
 import {
   appInfo,
   ensureSettings,
@@ -60,12 +72,20 @@ import { editRequest, propose, type EditRequest } from "./proposedEdit";
 import { showPathMenu } from "./pathMenu";
 import { CANCELLED, PromptLine, type AgentStatus } from "./PromptLine";
 import { isPlainCd, route, type Mode } from "./router";
-import { ARROW_DIRECTIONS, neighbor, type Direction } from "./paneNavigation";
+import { neighbor, type Direction } from "./paneNavigation";
 import { ShellPane, type ShellPaneEvents } from "./ShellPane";
 import { LayoutStore, type SavedLayout } from "./savedLayout";
 import { SplitView, type SplitDirection } from "./splitView";
 import { TitleBar } from "./titleBar";
 import { welcome } from "./welcome";
+
+/** The move-to-pane shortcuts' directions. */
+const PANE_DIRECTIONS = {
+  paneLeft: "left",
+  paneRight: "right",
+  paneUp: "up",
+  paneDown: "down",
+} as const satisfies Partial<Record<ShortcutAction, Direction>>;
 
 /** A dial with its needle, for the Usage button. */
 const GAUGE_ICON = ["M2.5 12a5.5 5.5 0 1 1 11 0", "M8 12l2.5-3"];
@@ -81,6 +101,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
     getVersion(),
   ]);
   const recentFiles = new RecentFiles(localStorage, `recent:${launchDir}`);
+  /** The settings file as last applied, and its shortcuts. */
+  let currentSettings: Settings = DEFAULT_SETTINGS;
+  let keys = keymap(DEFAULT_SETTINGS.keybindings);
   const layoutStore = new LayoutStore(localStorage, `layout:${launchDir}`);
   // Settings apply before the terminals and editor are made, so they start in the
   // right theme and font; problems are reported once the prompt line exists.
@@ -106,6 +129,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onEscape: () => {
       editor.close();
     },
+    isModeKey: (event) => matches(keys.switchMode, event),
     onInterrupt: () => {
       if (agentStatus === "working" || agentStatus === "waiting")
         agent.interrupt();
@@ -185,6 +209,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       setAgentStatus("off");
       if (active.idle && !agent.isVisible) prompt.focus();
     },
+    () => currentSettings.claudeArgs,
   );
   await onAgentHook(({ ptyId, event }) => {
     if (ptyId !== agent.ptyId) return;
@@ -255,48 +280,23 @@ export async function startApp(root: HTMLElement): Promise<void> {
   window.addEventListener("focus", reloadSettings);
   root.append(palette.element);
 
-  // App shortcuts, caught before the terminals and editor see them:
-  // Cmd+J shows or hides the Claude pane (starting it on first use); Cmd +/−/0 sets text
-  // size; Cmd+D / Cmd+Shift+D split the active pane; Cmd+Option+arrows move between panes.
+  // App shortcuts, caught before the terminals and editor see them: the rebindable ones
+  // from the settings file (see shortcuts.ts), then Cmd +/−/0 for the text size. The
+  // mode key is the prompt line's own.
   window.addEventListener(
     "keydown",
     (event) => {
-      if (!event.metaKey || event.ctrlKey) return;
-      if (event.altKey) {
-        const direction = ARROW_DIRECTIONS[event.key];
-        if (!direction) return;
+      const action = actionFor(keys, event);
+      if (action && action !== "switchMode") {
+        // Not in the editor, where Cmd+D selects the next match.
+        const split = action === "splitRight" || action === "splitDown";
+        if (split && editor.element.contains(document.activeElement)) return;
         event.preventDefault();
         event.stopPropagation();
-        const pane = paneTo(active, direction);
-        if (pane) activate(pane);
+        runShortcut(action);
         return;
       }
-      // Not in the editor, where Cmd+D selects the next match.
-      if (
-        event.code === "KeyD" &&
-        !editor.element.contains(document.activeElement)
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        void splitPane(event.shiftKey ? "down" : "right");
-        return;
-      }
-      if (event.key === ",") {
-        event.preventDefault();
-        openSettings();
-        return;
-      }
-      if (event.key === "k") {
-        event.preventDefault();
-        if (palette.isOpen) palette.close();
-        else openPalette();
-        return;
-      }
-      if (event.key === "j") {
-        event.preventDefault();
-        toggleAgent();
-        return;
-      }
+      if (!event.metaKey || event.ctrlKey || event.altKey) return;
       const size = nextFontSize(fontSize(), event.key);
       if (size !== null) {
         event.preventDefault();
@@ -305,6 +305,29 @@ export async function startApp(root: HTMLElement): Promise<void> {
     },
     { capture: true },
   );
+
+  function runShortcut(action: Exclude<ShortcutAction, "switchMode">): void {
+    switch (action) {
+      case "toggleClaude":
+        toggleAgent();
+        break;
+      case "commandPalette":
+        if (palette.isOpen) palette.close();
+        else openPalette();
+        break;
+      case "openSettings":
+        openSettings();
+        break;
+      case "splitRight":
+      case "splitDown":
+        void splitPane(action === "splitDown" ? "down" : "right");
+        break;
+      default: {
+        const pane = paneTo(active, PANE_DIRECTIONS[action]);
+        if (pane) activate(pane);
+      }
+    }
+  }
 
   /** Files open in the editor, marked in every pane's lists. */
   let openPaths: string[] = [];
@@ -390,6 +413,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     paneEvents,
     (element) => {
       splits = new SplitView(element, saveLayout);
+      splits.setNewColumnWidth(currentSettings.columnWidth);
       layout.main.prepend(splits.element);
     },
     { greeting: welcome(version, new Date().getHours()) },
@@ -717,6 +741,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   /** ⌘K: actions and recent files at once; the project's files once git has listed them. */
   function openPalette(): void {
+    const hint = (name: ShortcutAction) => formatShortcut(keys[name]);
     const action = (
       label: string,
       run: () => void,
@@ -749,20 +774,20 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }));
     palette.open([
       ...recent,
-      action("Toggle Claude pane", toggleAgent, "⌘J"),
+      action("Toggle Claude pane", toggleAgent, hint("toggleClaude")),
       action(
         "Split pane right",
         () => {
           void splitPane("right");
         },
-        "⌘D",
+        hint("splitRight"),
       ),
       action(
         "Split pane down",
         () => {
           void splitPane("down");
         },
-        "⌘⇧D",
+        hint("splitDown"),
       ),
       ...(panes.length > 1
         ? [
@@ -793,10 +818,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
           () => {
             prompt.setMode(mode);
           },
-          mode === "auto" ? "Ctrl+Space" : undefined,
+          mode === "auto" ? hint("switchMode") : undefined,
         ),
       ),
-      action("Open settings", openSettings, "⌘,"),
+      action("Open settings", openSettings, hint("openSettings")),
       action("Open crash log", openCrashLog),
       fontStep("Bigger text", "=", "⌘+"),
       fontStep("Smaller text", "-", "⌘−"),
@@ -867,6 +892,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
     const { settings, problems } = parseSettings(file.text);
     setAppearance(settings.theme, settings.fontFamily);
     setBaseFontSize(settings.fontSize);
+    currentSettings = settings;
+    keys = keymap(settings.keybindings);
+    splits?.setNewColumnWidth(settings.columnWidth);
     return problems.length ? `settings.json: ${problems.join("; ")}` : "";
   }
 

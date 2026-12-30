@@ -93,15 +93,39 @@ pub fn has_claude_session(cwd: String, dirs: State<'_, Dirs>) -> bool {
     has_session_file(&sessions_dir(&config, &project))
 }
 
-/// How to start `claude`: in which folder, and whether to continue the last session there.
+/// How to start `claude`: in which folder, whether to continue the last session there,
+/// and the user's extra flags from the settings file.
 #[derive(Deserialize)]
 pub struct AgentStart {
     cwd: String,
     resume: bool,
+    #[serde(default)]
+    args: Vec<String>,
+}
+
+/// The app's own `--settings` carries the hooks; a second one from the user could drop them.
+const RESERVED_FLAG: &str = "--settings";
+
+/// The shell command that starts `claude`: extra flags quoted, the hooks' settings last.
+fn claude_command(start: &AgentStart, settings_path: &Path) -> Result<String, String> {
+    let mut command = format!("unset {}; exec claude", API_KEY_VARS.join(" "));
+    if start.resume {
+        command.push_str(" --continue");
+    }
+    for arg in &start.args {
+        if arg == RESERVED_FLAG || arg.starts_with(&format!("{RESERVED_FLAG}=")) {
+            return Err(format!("{RESERVED_FLAG} is set by the app"));
+        }
+        command.push(' ');
+        command.push_str(&shell_quote(arg));
+    }
+    command.push_str(" --settings ");
+    command.push_str(&shell_quote(&settings_path.to_string_lossy()));
+    Ok(command)
 }
 
 /// Starts `claude` in `start.cwd` (the shell's current folder; the window's folder if it
-/// isn't a folder), with `--continue` when `start.resume`, inside the user's login shell
+/// isn't a folder), with `--continue` when `start.resume` and the user's flags, inside the user's login shell
 /// so their PATH (nvm, Homebrew…) applies. If `claude` is missing the shell exits with
 /// status 127.
 #[tauri::command]
@@ -122,19 +146,12 @@ pub fn agent_spawn(
         .try_state::<HookServer>()
         .ok_or("the hook server isn't running, so the app can't follow Claude")?;
 
+    let command = claude_command(&start, &settings_path)?;
     let id = manager.allocate_id();
     let shell = CommandBuilder::new_default_prog().get_shell();
     let mut cmd = CommandBuilder::new(shell);
     // The user's .zshrc may export an API key again, so unset it inside the shell too.
-    cmd.args([
-        "-lic",
-        &format!(
-            "unset {}; exec claude{} --settings {}",
-            API_KEY_VARS.join(" "),
-            if start.resume { " --continue" } else { "" },
-            shell_quote(&settings_path.to_string_lossy())
-        ),
-    ]);
+    cmd.args(["-lic", &command]);
     let cwd = Path::new(&start.cwd);
     if cwd.is_absolute() && cwd.is_dir() {
         cmd.cwd(cwd);
@@ -161,6 +178,22 @@ mod tests {
             "'/Applications/Agent Terminal.app'"
         );
         assert_eq!(shell_quote("it's"), r"'it'\''s'");
+    }
+
+    #[test]
+    fn quotes_extra_flags_and_keeps_the_hooks_settings() {
+        let start = |args: &[&str]| AgentStart {
+            cwd: "/".into(),
+            resume: true,
+            args: args.iter().map(|arg| (*arg).to_string()).collect(),
+        };
+        let path = Path::new("/c/settings.json");
+        let command = claude_command(&start(&["--model", "opus; rm -rf ~"]), path).unwrap();
+        assert!(command.ends_with(
+            "exec claude --continue '--model' 'opus; rm -rf ~' --settings '/c/settings.json'"
+        ));
+        assert!(claude_command(&start(&["--settings", "x"]), path).is_err());
+        assert!(claude_command(&start(&["--settings=x"]), path).is_err());
     }
 
     #[test]

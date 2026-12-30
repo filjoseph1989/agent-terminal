@@ -228,4 +228,14 @@ describe("SplitView", () => {
     divider.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 }));
     expect(onResize).toHaveBeenCalledOnce();
   });
+  it("gives new columns the configured width, the first one too", () => {
+    view.setNewColumnWidth(0.4);
+    view.split(first, pane("b"), "right");
+    expect(view.shape().map((column) => column.width)).toEqual([0.4, 0.4]);
+    view.setNewColumnWidth(0.1);
+    view.split(first, pane("c"), "right");
+    expect(view.shape().map((column) => column.width)).toEqual([
+      0.4, 0.25, 0.4,
+    ]);
+  });
 });
