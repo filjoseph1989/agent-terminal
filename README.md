@@ -39,7 +39,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 - **Resize** by dragging a divider. With one or two columns it moves space between the two panes; while the row slides, it sets the width of the column on its left (a quarter of the view up to all of it), and the columns after it move along.
 - **⌘W** or `exit` closes the active pane, and the pane beside it takes its space. On the last pane, ⌘W closes the window, saving unsaved edits first. **Close Window** is on **⌘⇧W** in the menu.
 - The Claude pane and the editor are shared by all panes, and the file open in the editor is marked in every pane's lists.
-- Pane sizes aren't saved yet: a new window opens with one pane.
+- **The layout is remembered** per launch folder: the next window opened there reopens the same columns and stacked panes, with their sizes, each pane's folder and the active pane. A folder that no longer exists opens in the launch folder instead.
 
 ### Editor panel
 
