@@ -65,6 +65,9 @@ import { SplitView, type SplitDirection } from "./splitView";
 import { TitleBar } from "./titleBar";
 import { welcome } from "./welcome";
 
+/** A dial with its needle, for the Usage button. */
+const GAUGE_ICON = ["M2.5 12a5.5 5.5 0 1 1 11 0", "M8 12l2.5-3"];
+
 function logError(err: unknown): void {
   console.error(err);
 }
@@ -217,9 +220,14 @@ export async function startApp(root: HTMLElement): Promise<void> {
   });
 
   const titleBar = new TitleBar("Agent Terminal");
-  titleBar.addButton("Usage", "Claude usage and limits (runs /usage)", () => {
-    showUsage();
-  });
+  titleBar.addButton(
+    "Usage",
+    "Claude usage and limits (runs /usage)",
+    GAUGE_ICON,
+    () => {
+      showUsage();
+    },
+  );
   /** Shows the current folder in the title bar. */
   const showCwd = (): void => {
     titleBar.setInfo(displayPath(active.cwd, home));
@@ -580,7 +588,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
         !only.error
       )
         titleBar.setInfo(
-          `${displayPath(pane.cwd, home)} · ${countEntries(only.entries)}`,
+          displayPath(pane.cwd, home),
+          countEntries(only.entries),
         );
       pane.fileList.showListings(command, listings, (entry) => {
         openEntry(pane, entry);
