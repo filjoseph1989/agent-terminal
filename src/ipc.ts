@@ -205,6 +205,11 @@ export function ensureSettings(defaults: string): Promise<string> {
   return invoke<string>("ensure_settings", { defaults });
 }
 
+/** Matches the window's own background to the page's theme. */
+export function setWindowTheme(light: boolean): Promise<void> {
+  return invoke("set_window_theme", { light });
+}
+
 /** Files under `cwd` (relative paths) for the ⌘K palette; empty outside a git repo. */
 export function projectFiles(cwd: string): Promise<string[]> {
   return invoke<string[]>("project_files", { cwd });
