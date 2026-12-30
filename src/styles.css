@@ -43,6 +43,12 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Until appearance.ts picks the theme, the window's own background (set to match the
+   theme in window.rs) shows through, not the dark canvas. */
+:root:not([data-theme]) {
+  background-color: transparent;
+}
+
 /* Light theme (settings "theme": "light", or "system" in light mode): white with a warm
    orange accent. */
 :root[data-theme="light"] {

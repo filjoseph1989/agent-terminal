@@ -92,6 +92,7 @@ pub fn run() {
             files::save_image,
             listing::list_dir,
             settings::ensure_settings,
+            window::set_window_theme,
             git::git_markers,
             gitbutler::git_branch_lines,
             git::git_changed_files,

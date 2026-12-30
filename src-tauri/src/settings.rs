@@ -9,6 +9,29 @@ use tauri::State;
 
 use crate::cwd::Dirs;
 
+/// The theme the settings file asks for, so a new window's first frame matches the page.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ThemeSetting {
+    Dark,
+    Light,
+    System,
+}
+
+/// Reads `theme` from the settings file; dark (the default) if it's missing or odd.
+pub fn theme(home: &Path) -> ThemeSetting {
+    let text = fs::read_to_string(settings_path(home)).unwrap_or_default();
+    parse_theme(&text)
+}
+
+fn parse_theme(text: &str) -> ThemeSetting {
+    let value: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    match value.get("theme").and_then(serde_json::Value::as_str) {
+        Some("light") => ThemeSetting::Light,
+        Some("system") => ThemeSetting::System,
+        _ => ThemeSetting::Dark,
+    }
+}
+
 fn settings_path(home: &Path) -> PathBuf {
     home.join(".config")
         .join("agent-terminal")
@@ -41,6 +64,18 @@ pub fn ensure_settings(defaults: String, dirs: State<'_, Dirs>) -> Result<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_theme_or_falls_back_to_dark() {
+        assert_eq!(parse_theme(r#"{ "theme": "light" }"#), ThemeSetting::Light);
+        assert_eq!(
+            parse_theme(r#"{ "theme": "system" }"#),
+            ThemeSetting::System
+        );
+        assert_eq!(parse_theme(r#"{ "theme": "blue" }"#), ThemeSetting::Dark);
+        assert_eq!(parse_theme("not json"), ThemeSetting::Dark);
+        assert_eq!(parse_theme(""), ThemeSetting::Dark);
+    }
 
     #[test]
     fn creates_the_file_once_and_never_overwrites_it() {
