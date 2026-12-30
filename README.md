@@ -81,17 +81,25 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
   {
     "theme": "dark",
     "fontFamily": "JetBrains Mono",
-    "fontSize": 13
+    "fontSize": 13,
+    "claudeArgs": ["--model", "opus"],
+    "columnWidth": 0.5,
+    "keybindings": { "splitRight": "cmd+e", "switchMode": "cmd+;" }
   }
   ```
 
   - `theme`: `"dark"` (dark cards on slate, blue accents), `"light"` (white cards on a soft peach background, orange accent), or `"system"` to follow macOS. In both, the terminal panes, editor, Claude pane and prompt line are rounded cards with small gaps between them (where the prompt line and the cards above it face each other, the corners are square); drag a gap to resize.
   - `fontFamily`: any installed font, for the terminals and editor (falls back to JetBrains Mono, then Menlo).
   - `fontSize`: 9–28, the starting size and where ⌘0 goes back to.
+  - `claudeArgs`: extra flags for `claude`, one word per item, e.g. `["--model", "opus"]`. They apply the next time Claude starts (`clear-agent` restarts it). `--settings` is left out, because the app passes its own for the hooks.
+  - `columnWidth`: 0.25–1, how much of the view a new column takes once the row slides (three or more columns). Open columns keep their width.
+  - `keybindings`: new keys for the shortcuts below, written like `"cmd+shift+d"` (modifiers `cmd`, `ctrl`, `alt` or `opt`, `shift`; each needs `cmd` or `ctrl`). List only the ones you change. The actions are `toggleClaude`, `commandPalette`, `openSettings`, `splitRight`, `splitDown`, `switchMode`, `paneLeft`, `paneRight`, `paneUp` and `paneDown`. A key that's already taken is reported. Text size, ⌘W, ⌘⇧W and ⌘Q can't be changed. The ⌘K palette shows the current keys.
 
 - Starts in under a second; the app is about 5 MB.
 
 ## Keyboard shortcuts
+
+The defaults; the settings file's `keybindings` can change the ones that have an action name there.
 
 | Key          | What it does                                             |
 | ------------ | -------------------------------------------------------- |
@@ -143,7 +151,7 @@ Needs Rust, Node, pnpm and the `claude` CLI (signed in).
 
 ## Known issues
 
-- macOS uses Ctrl+Space to switch keyboard input sources, so the mode hotkey may not work. Turn that shortcut off in System Settings, or use `mode shell` / `mode agent`.
+- macOS uses Ctrl+Space to switch keyboard input sources, so the mode hotkey may not work. Give `switchMode` another key in the settings file, turn that shortcut off in System Settings, or use `mode shell` / `mode agent`.
 - Prompt themes such as Powerlevel10k may still draw their own prompt in the scrollback.
 
 ## Credits

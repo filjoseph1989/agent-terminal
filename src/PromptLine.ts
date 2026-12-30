@@ -14,6 +14,8 @@ export interface PromptLineOptions {
   onEscape: () => void;
   /** Ctrl+C on an empty line, e.g. to interrupt Claude. */
   onInterrupt: () => void;
+  /** True for the key that cycles the mode (Ctrl+Space unless rebound). */
+  isModeKey: (event: KeyboardEvent) => boolean;
 }
 
 export type AgentStatus = "off" | "idle" | "working" | "waiting";
@@ -222,7 +224,8 @@ export class PromptLine {
     else if (ctrlKey && key === "c") {
       if (this.input.value) this.clearLine();
       else this.options.onInterrupt();
-    } else if (ctrlKey && key === " ") this.setMode(NEXT_MODE[this.mode]);
+    } else if (this.options.isModeKey(event))
+      this.setMode(NEXT_MODE[this.mode]);
     else if (key === "Escape") this.escape();
     else return;
     event.preventDefault();

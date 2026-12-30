@@ -1,4 +1,4 @@
-// Which split pane ⌥⌘ + arrow moves to, from the panes' positions on screen.
+// Which split pane ⌥⌘ + arrow (or its rebound keys) moves to, from the panes' positions on screen.
 
 export type Direction = "left" | "right" | "up" | "down";
 
@@ -8,14 +8,6 @@ export interface Box {
   right: number;
   bottom: number;
 }
-
-/** Arrow key names (`event.key`) to directions. */
-export const ARROW_DIRECTIONS: Readonly<Record<string, Direction>> = {
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  ArrowUp: "up",
-  ArrowDown: "down",
-};
 
 /** Room for the divider between two panes, in px. */
 const SLACK = 8;
