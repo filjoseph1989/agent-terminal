@@ -16,7 +16,11 @@ const GREEN = "\x1b[32m";
 const YELLOW = "\x1b[33m";
 const CYAN = "\x1b[36m";
 const BOLD_BLUE = "\x1b[1;34m";
-/** zsh's prompt from integration.zsh (`%F{8}❯%f `), redrawn after the list. */
+/**
+ * The `❯` integration.zsh gives a command once it runs (`%F{8}❯%f `). The waiting prompt
+ * is empty, so a list starts with this before its command and ends at column 0, where
+ * the shell's line editor still has its cursor.
+ */
 const PROMPT = "\x1b[90m❯\x1b[39m ";
 
 const INDENT = "  ";
@@ -137,8 +141,9 @@ export class FileList {
   }
 
   /**
-   * Writes `command` and its listings after the shell's prompt, then draws the prompt
-   * again. The shell's cursor column is unchanged, so its line editor keeps working.
+   * Writes `command` and its listings at the shell's empty prompt, ending on a fresh
+   * line at column 0. The shell's cursor column is unchanged, so its line editor keeps
+   * working.
    * Like `ls`, several listings are each labelled with their target.
    */
   showListings(
@@ -181,7 +186,6 @@ export class FileList {
         this.line(`${INDENT}${DIM}… ${listing.omitted} more not shown${RESET}`);
       }
     });
-    this.term.write(PROMPT);
   }
 
   /** Like {@link showListings}, for uncommitted files: status code, then a clickable path. */
@@ -210,12 +214,11 @@ export class FileList {
         },
       });
     }
-    this.term.write(PROMPT);
   }
 
   private begin(command: string): void {
     this.rows = this.rows.filter((row) => !row.marker.isDisposed);
-    this.line(safeName(command));
+    this.line(`${PROMPT}${safeName(command)}`);
   }
 
   private line(text: string): void {
