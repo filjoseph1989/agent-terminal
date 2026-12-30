@@ -34,6 +34,7 @@ import {
   type FileContents,
   gitBranchLines,
   gitChangedFiles,
+  isChangedFolder,
   projectFiles,
   gitMarkers,
   hasClaudeSession,
@@ -926,19 +927,32 @@ export async function startApp(root: HTMLElement): Promise<void> {
    * `diff` with no arguments: clears the screen and lists uncommitted files in the
    * terminal. The list stays, so you can click through the changes one by one.
    */
-  async function listChanges(pane: ShellPane): Promise<void> {
+  /**
+   * `diff`: the uncommitted files, click one to open it. A new folder shows as one entry;
+   * clicking it lists the files inside (`folder`, relative to the repository root).
+   */
+  async function listChanges(pane: ShellPane, folder?: string): Promise<void> {
     try {
-      const files = await gitChangedFiles(pane.cwd);
+      const files = await gitChangedFiles(pane.cwd, folder);
       if (files.length === 0) {
-        prompt.notify("No uncommitted changes.");
+        prompt.notify(
+          folder ? `No files in ${folder}.` : "No uncommitted changes.",
+        );
         return;
       }
       // A command may have started meanwhile; never write into its output.
       if (!pane.idle) return;
       pane.term.clear();
-      pane.fileList.showChanges("diff", files, (file) => {
-        void openFile({ path: file.path, force: true });
-      });
+      pane.fileList.showChanges(
+        "diff",
+        files,
+        (file) => {
+          activate(pane);
+          if (isChangedFolder(file)) void listChanges(pane, file.display);
+          else void openFile({ path: file.path, force: true });
+        },
+        folder,
+      );
     } catch (err) {
       // Usually "not inside a git repository": a hint, not a failure.
       prompt.notify(String(err));

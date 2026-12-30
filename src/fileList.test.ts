@@ -96,4 +96,38 @@ describe("FileList", () => {
     fileLink?.hover?.(click({}), fileLink.text);
     expect(list.hoveredEntry).toEqual({ path: "/p/a.ts", folder: false });
   });
+
+  describe("diff", () => {
+    const changes = [
+      { path: "/r/a.ts", display: "a.ts", status: " M" },
+      { path: "/r/src/new/", display: "src/new/", status: "??" },
+    ];
+
+    beforeEach(() => {
+      onOpen.mockClear();
+      fake = fakeTerminal();
+      list = new FileList(fake.term);
+    });
+
+    it("says a new folder can be clicked to see its files", async () => {
+      list.showChanges("diff", changes, onOpen);
+      expect(fake.written[1]).toContain("or a folder to see its files");
+      const folderRow = await fake.linkAt(4);
+      folderRow?.hover?.(click({}), folderRow.text);
+      expect(list.hoveredEntry).toEqual({ path: "/r/src/new/", folder: true });
+      folderRow?.activate(click({ button: 0 }), folderRow.text);
+      expect(onOpen).toHaveBeenCalledWith(changes[1]);
+    });
+
+    it("names the folder when listing the files inside it", () => {
+      list.showChanges(
+        "diff",
+        [{ path: "/r/src/new/x.ts", display: "src/new/x.ts", status: "??" }],
+        onOpen,
+        "src/new/",
+      );
+      expect(fake.written[1]).toContain("1 changed file in src/new/");
+      expect(fake.written[1]).not.toContain("folder");
+    });
+  });
 });
