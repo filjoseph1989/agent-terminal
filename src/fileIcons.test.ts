@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bundledIcons, iconName } from "./fileIcons";
+import { bundledIcons, iconName, iconUrl, toLatte } from "./fileIcons";
 import type { DirEntry } from "./ipc";
 
 const entry = (name: string, extra: Partial<DirEntry> = {}): DirEntry => ({
@@ -44,7 +44,7 @@ describe("iconName", () => {
   });
 
   it("only names icons that are bundled", () => {
-    const bundled = new Set(bundledIcons());
+    const bundled = new Set(Object.keys(bundledIcons()));
     const samples = [
       ...[
         "..",
@@ -139,5 +139,39 @@ describe("iconName", () => {
     ];
     for (const sample of samples) expect(bundled).toContain(iconName(sample));
     expect(bundled).toContain("_file");
+  });
+});
+
+describe("light theme icons", () => {
+  const colors = (svg: string) =>
+    new Set((svg.match(/#[0-9a-f]{6}\b/gi) ?? []).map((c) => c.toLowerCase()));
+
+  it("recolours every icon colour to its light counterpart", () => {
+    for (const [name, svg] of Object.entries(bundledIcons())) {
+      const dark = colors(svg);
+      const light = colors(toLatte(svg));
+      for (const color of dark)
+        expect(light.has(color), `${name} keeps ${color}`).toBe(false);
+    }
+  });
+
+  it("makes the plain folder icon dark enough for a white background", () => {
+    const folder = bundledIcons()._folder ?? "";
+    expect(toLatte(folder)).toContain("#4c4f69");
+    expect(toLatte(folder)).not.toContain("#cdd6f4");
+  });
+
+  it("gives each theme its own icon URL", () => {
+    const folder: DirEntry = {
+      name: "photos",
+      path: "/p/photos",
+      kind: "dir",
+      symlink: false,
+    };
+    const dark = iconUrl(folder, "dark");
+    const light = iconUrl(folder, "light");
+    expect(dark).toMatch(/^data:image\/svg\+xml/);
+    expect(light).not.toBe(dark);
+    expect(decodeURIComponent(light ?? "")).toContain("#4c4f69");
   });
 });

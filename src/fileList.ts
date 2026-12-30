@@ -86,6 +86,8 @@ export class FileList {
   constructor(private readonly term: Terminal) {
     this.stopAppearance = onAppearance(() => {
       this.markOpen();
+      // Redraws the rows, so the icons pick up the new theme's colours.
+      term.refresh(0, term.rows - 1);
     });
     term.registerLinkProvider({
       provideLinks: (y, callback) => {
@@ -169,7 +171,6 @@ export class FileList {
       }
       for (const entry of sortEntries(listing.entries)) {
         const name = label(entry);
-        const icon = iconUrl(entry);
         const dim = entry.name === ".." || isHidden(entry);
         this.clickable(
           `${INDENT}${" ".repeat(ICON_CELLS)} ${nameColor(entry)}${name}${RESET}`,
@@ -183,7 +184,7 @@ export class FileList {
             },
           },
           (marker) => {
-            if (icon) this.drawIcon(marker, icon, dim);
+            this.drawIcon(marker, entry, dim);
           },
         );
       }
@@ -287,10 +288,11 @@ export class FileList {
   }
 
   /**
-   * Shows the icon image over the row's blank icon cells. It scrolls with the row and
-   * goes away with it (a cleared screen disposes the marker and so the decoration).
+   * Shows `entry`'s icon over the row's blank icon cells. It scrolls with the row and
+   * goes away with it (a cleared screen disposes the marker and so the decoration). Each
+   * render picks the current theme's colours, so a theme change recolours it.
    */
-  private drawIcon(marker: IMarker, url: string, dim: boolean): void {
+  private drawIcon(marker: IMarker, entry: DirEntry, dim: boolean): void {
     const decoration = this.term.registerDecoration({
       marker,
       x: INDENT.length,
@@ -298,14 +300,19 @@ export class FileList {
       layer: "top",
     });
     decoration?.onRender((element) => {
-      if (element.firstChild) return;
-      // Clicks and hovers go through to the terminal, so the icon is part of the link.
-      element.style.pointerEvents = "none";
-      const img = document.createElement("img");
-      img.className = dim ? "ls-icon dim" : "ls-icon";
-      img.src = url;
-      img.alt = "";
-      element.append(img);
+      const url = iconUrl(entry, appearance().theme);
+      if (!url) return;
+      let img = element.firstElementChild;
+      if (!(img instanceof HTMLImageElement)) {
+        // Clicks and hovers go through to the terminal, so the icon is part of the link.
+        element.style.pointerEvents = "none";
+        const created = document.createElement("img");
+        created.className = dim ? "ls-icon dim" : "ls-icon";
+        created.alt = "";
+        element.append(created);
+        img = created;
+      }
+      if (img.getAttribute("src") !== url) img.setAttribute("src", url);
     });
   }
 }
