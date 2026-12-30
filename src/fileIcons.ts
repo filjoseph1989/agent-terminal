@@ -1,17 +1,65 @@
-// Catppuccin (Mocha) file icons for the `ls` list, from github.com/catppuccin/vscode-icons
-// (MIT, see src/icons/catppuccin/LICENSE). Only the icons named below are bundled.
+// Catppuccin file icons for the `ls` list, from github.com/catppuccin/vscode-icons (MIT,
+// see src/icons/catppuccin/LICENSE). Only the icons named below are bundled, in the dark
+// (Mocha) flavour; the light theme recolours them to the light (Latte) flavour, which is
+// how Catppuccin makes its light set.
+import type { Theme } from "./appearance";
 import type { DirEntry } from "./ipc";
 
-/** Icon file URLs by name, e.g. `typescript` → `/assets/typescript-….svg`. */
-const ICON_URLS: Readonly<Record<string, string>> = Object.fromEntries(
+/** Icon SVG sources by name, e.g. `typescript`. */
+const ICON_SVGS: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(
     import.meta.glob<string>("./icons/catppuccin/*.svg", {
       eager: true,
-      query: "?url",
+      query: "?raw",
       import: "default",
     }),
-  ).map(([path, url]) => [path.slice(path.lastIndexOf("/") + 1, -4), url]),
+  ).map(([path, svg]) => [path.slice(path.lastIndexOf("/") + 1, -4), svg]),
 );
+
+/** Each Mocha colour the icons use, and its Latte counterpart. */
+const MOCHA_TO_LATTE: Readonly<Record<string, string>> = {
+  "#cdd6f4": "#4c4f69", // text
+  "#7f849c": "#8c8fa1", // overlay1
+  "#f5e0dc": "#dc8a78", // rosewater
+  "#f2cdcd": "#dd7878", // flamingo
+  "#f5c2e7": "#ea76cb", // pink
+  "#cba6f7": "#8839ef", // mauve
+  "#f38ba8": "#d20f39", // red
+  "#eba0ac": "#e64553", // maroon
+  "#fab387": "#fe640b", // peach
+  "#f9e2af": "#df8e1d", // yellow
+  "#a6e3a1": "#40a02b", // green
+  "#94e2d5": "#179299", // teal
+  "#89dceb": "#04a5e5", // sky
+  "#74c7ec": "#209fb5", // sapphire
+  "#89b4fa": "#1e66f5", // blue
+  "#b4befe": "#7287fd", // lavender
+};
+
+/** `svg` in the light flavour. */
+export function toLatte(svg: string): string {
+  return svg.replace(
+    /#[0-9a-f]{6}\b/gi,
+    (color) => MOCHA_TO_LATTE[color.toLowerCase()] ?? color,
+  );
+}
+
+const urls = new Map<string, string>();
+
+/** A data URL for icon `name` in `theme`, made once. */
+function urlFor(name: string, theme: Theme): string | undefined {
+  const key = `${theme}:${name}`;
+  let url = urls.get(key);
+  if (url === undefined) {
+    const svg = ICON_SVGS[name];
+    if (svg === undefined) return undefined;
+    url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+      theme === "light" ? toLatte(svg) : svg,
+    )}`;
+    urls.set(key, url);
+  }
+  return url;
+}
 
 /** Folders with their own icon, by lower-case name. */
 const FOLDERS: Readonly<Record<string, string>> = {
@@ -174,10 +222,10 @@ export function iconName(entry: DirEntry): string {
   return entry.kind === "executable" ? "bash" : "_file";
 }
 
-/** URL of `entry`'s icon (the generic file icon if its own isn't bundled). */
-export function iconUrl(entry: DirEntry): string | undefined {
-  return ICON_URLS[iconName(entry)] ?? ICON_URLS._file;
+/** URL of `entry`'s icon in `theme` (the generic file icon if its own isn't bundled). */
+export function iconUrl(entry: DirEntry, theme: Theme): string | undefined {
+  return urlFor(iconName(entry), theme) ?? urlFor("_file", theme);
 }
 
-/** Names of the bundled icons, for tests. */
-export const bundledIcons = (): string[] => Object.keys(ICON_URLS);
+/** The bundled icons' SVG sources by name, for tests. */
+export const bundledIcons = (): Readonly<Record<string, string>> => ICON_SVGS;
