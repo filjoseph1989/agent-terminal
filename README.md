@@ -33,9 +33,10 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
 
 ### Split panes
 
-- **⌘D** opens a new shell to the right of the active pane, **⌘⇧D** below it. The new shell starts in the active pane's folder. In the editor, ⌘D keeps its usual job (select the next match), so split from the terminal or the prompt line, or with the ⌘K palette.
+- **⌘D** opens a new shell in a new column to the right of the active pane, **⌘⇧D** below it in the same column. The new shell starts in the active pane's folder. In the editor, ⌘D keeps its usual job (select the next match), so split from the terminal or the prompt line, or with the ⌘K palette.
 - **The active pane** is the one the prompt line types into; `ls`, `diff`, Tab completion and the title bar follow it, and the other panes are dimmed. Click a pane, or use **⌥⌘ + arrow keys**, to make it active.
-- **Resize** by dragging a divider. Splitting a row again adds an equal third pane instead of nesting.
+- **Two columns** share the window equally. **From three on**, each column is half the visible width and the row slides left and right: swipe sideways on the trackpad or ⇧-scroll, and it snaps to a column edge. Moving to a pane (a click, ⌥⌘ + arrows, or a new pane) slides it fully into view. Dots under the panes show which columns are in view (the active one in the accent colour; click one to go there), and the edge with more panes fades out.
+- **Resize** by dragging a divider. With one or two columns it moves space between the two panes; while the row slides, it sets the width of the column on its left (a quarter of the view up to all of it), and the columns after it move along.
 - **⌘W** or `exit` closes the active pane, and the pane beside it takes its space. On the last pane, ⌘W closes the window, saving unsaved edits first. **Close Window** is on **⌘⇧W** in the menu.
 - The Claude pane and the editor are shared by all panes, and the file open in the editor is marked in every pane's lists.
 - Pane sizes aren't saved yet: a new window opens with one pane.

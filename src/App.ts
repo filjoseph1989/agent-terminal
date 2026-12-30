@@ -413,6 +413,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   /** Makes `pane` the one the prompt line, title bar and shortcuts act on. */
   function activate(pane: ShellPane): void {
+    // Even the active pane: a click on one partly off-screen slides it into view.
+    splits?.reveal(pane.element);
     if (pane === active) return;
     active.element.classList.remove("active");
     active = pane;
@@ -422,7 +424,6 @@ export async function startApp(root: HTMLElement): Promise<void> {
     syncPrompt();
   }
 
-  /** ⌘D / ⌘⇧D: a new shell beside the active pane, in the active pane's folder. */
   /**
    * Opens a pane beside or below `from`, in its folder; or in `folder`, which the new
    * pane then lists (right-click on a folder in a list).
@@ -465,6 +466,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     if (panes.length === 1) splits?.element.classList.remove("multi");
     if (pane === active && next) {
       active = next;
+      splits?.reveal(next.element);
       next.element.classList.add("active");
       showCwd();
       prompt.setExitCode(next.exitCode);

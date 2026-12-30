@@ -1,19 +1,30 @@
-// The terminal area's split panes, as nested flex boxes:
+// The terminal area's split panes: a row of columns, each a pane or a stack of panes.
 //
-//   div.splits (root)
-//   └── pane, or div.split.split-row / .split-column
-//       ├── pane or nested split
-//       ├── div.split-divider (draggable)
-//       └── pane or nested split
+//   div.splits (root: the dots and edge fades sit over the scroller)
+//   ├── div.splits-scroller (scrolls sideways once there are three or more columns)
+//   │   └── div.split.split-row.split-strip
+//   │       ├── pane, or div.split.split-column (panes stacked, with dividers)
+//   │       ├── div.split-divider (draggable)
+//   │       └── …
+//   └── div.splits-dots
 //
-// Each child's share of its split is its flex-grow (flex-basis 0), so a divider drag
-// only moves grow between its two neighbours. Splitting in the same direction as the
-// parent adds a sibling instead of nesting, so three side-by-side panes stay equal.
+// With one or two columns they share the width: each child's share is its flex-grow
+// (flex-basis 0), so a divider drag only moves grow between its two neighbours. From
+// three columns on, each column is a fraction of the visible width (`--column`, half by
+// default), the row slides left and right, and dragging a divider sizes the column on
+// its left. Stacked panes always share their column's height.
 
 export type SplitDirection = "right" | "down";
 
 /** Smallest pane size a divider drag leaves, in px. */
 const MIN_PANE = 80;
+/** Columns from which the row scrolls instead of sharing the width. */
+const SCROLL_FROM = 3;
+/** A column's default and smallest width while scrolling, as a share of the view. */
+const COLUMN_WIDTH = 0.5;
+const MIN_COLUMN = 0.25;
+/** Quiet time after the last sideways wheel event before snapping to a column. */
+const SNAP_DELAY_MS = 140;
 
 function grow(el: HTMLElement): number {
   return Number(el.style.flexGrow) || 1;
@@ -23,88 +34,100 @@ function setGrow(el: HTMLElement, value: number): void {
   el.style.flex = `${value} 1 0`;
 }
 
+function columnWidth(el: HTMLElement): number {
+  return Number(el.style.getPropertyValue("--column")) || COLUMN_WIDTH;
+}
+
+function setColumnWidth(el: HTMLElement, value: number): void {
+  el.style.setProperty("--column", String(value));
+}
+
 function isSplit(el: Element | null): el is HTMLElement {
   return el instanceof HTMLElement && el.classList.contains("split");
 }
 
-function divider(row: boolean): HTMLElement {
-  const el = document.createElement("div");
-  el.className = "split-divider";
-  el.setAttribute("role", "separator");
-  el.setAttribute("aria-orientation", row ? "vertical" : "horizontal");
-  el.addEventListener("pointerdown", (down) => {
-    const before = el.previousElementSibling;
-    const after = el.nextElementSibling;
-    if (!(before instanceof HTMLElement) || !(after instanceof HTMLElement))
-      return;
-    down.preventDefault();
-    el.setPointerCapture(down.pointerId);
-    const start = (r: DOMRect): number => (row ? r.left : r.top);
-    const size = (r: DOMRect): number => (row ? r.width : r.height);
-    const first = before.getBoundingClientRect();
-    const total = size(first) + size(after.getBoundingClientRect());
-    const shares = grow(before) + grow(after);
-    const move = (event: PointerEvent): void => {
-      const pointer = row ? event.clientX : event.clientY;
-      const px = Math.min(
-        Math.max(pointer - start(first), MIN_PANE),
-        total - MIN_PANE,
-      );
-      const share = (shares * px) / total;
-      setGrow(before, share);
-      setGrow(after, shares - share);
-    };
-    el.addEventListener("pointermove", move);
-    el.addEventListener(
-      "pointerup",
-      () => {
-        el.removeEventListener("pointermove", move);
-      },
-      { once: true },
-    );
-  });
-  return el;
+function isDivider(el: Element): boolean {
+  return el.classList.contains("split-divider");
 }
 
 export class SplitView {
-  readonly element: HTMLElement;
+  readonly element = document.createElement("div");
+  private readonly scroller = document.createElement("div");
+  private readonly strip = document.createElement("div");
+  private readonly dots = document.createElement("div");
+  /** The column holding the active pane, marked in the dots. */
+  private activeColumn: HTMLElement | null = null;
+  private snapTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(first: HTMLElement) {
-    this.element = document.createElement("div");
     this.element.className = "splits";
+    this.scroller.className = "splits-scroller";
+    this.strip.className = "split split-row split-strip";
+    this.dots.className = "splits-dots";
+    this.dots.setAttribute("role", "tablist");
+    this.dots.setAttribute("aria-label", "Panes");
     setGrow(first, 1);
-    this.element.append(first);
+    this.strip.append(first);
+    this.scroller.append(this.strip);
+    this.element.append(this.scroller, this.dots);
+    this.scroller.addEventListener("scroll", () => {
+      this.updateIndicators();
+    });
+    // Sideways swipes and ⇧-scrolling slide the row. Taken before the terminals see them
+    // (they'd use the wheel for their scrollback), then snapped to a column edge.
+    this.scroller.addEventListener("wheel", (event) => this.onWheel(event), {
+      capture: true,
+      passive: false,
+    });
+    new ResizeObserver(() => {
+      this.updateIndicators();
+    }).observe(this.scroller);
+    this.updateMode();
   }
 
-  /** Puts `added` beside `target`, sharing the space `target` had. */
+  /**
+   * Puts `added` beside `target`: to the right, a new column after `target`'s; down,
+   * below `target` in its column, sharing the space `target` had.
+   */
   split(
     target: HTMLElement,
     added: HTMLElement,
     direction: SplitDirection,
   ): void {
-    const row = direction === "right";
+    if (direction === "right") {
+      const column = this.columnOf(target);
+      if (!column) return;
+      setGrow(added, 1);
+      setColumnWidth(added, COLUMN_WIDTH);
+      column.after(this.divider(true), added);
+      // Back to equal shares, so a second column gets half.
+      for (const each of this.columns()) setGrow(each, 1);
+      this.updateMode();
+      return;
+    }
     const parent = target.parentElement;
     if (!parent) return;
-    if (
-      isSplit(parent) &&
-      parent.classList.contains(row ? "split-row" : "split-column")
-    ) {
+    if (parent.classList.contains("split-column")) {
       const half = grow(target) / 2;
       setGrow(target, half);
       setGrow(added, half);
-      target.after(divider(row), added);
+      target.after(this.divider(false), added);
       return;
     }
-    const split = document.createElement("div");
-    split.className = `split ${row ? "split-row" : "split-column"}`;
-    setGrow(split, grow(target));
-    target.replaceWith(split);
+    // A column of one pane becomes a stack; the stack keeps the column's size.
+    const stack = document.createElement("div");
+    stack.className = "split split-column";
+    setGrow(stack, grow(target));
+    setColumnWidth(stack, columnWidth(target));
+    target.replaceWith(stack);
     setGrow(target, 1);
     setGrow(added, 1);
-    split.append(target, divider(row), added);
+    stack.append(target, this.divider(false), added);
+    if (this.activeColumn === target) this.activeColumn = stack;
+    this.updateIndicators();
   }
 
-  /** Takes `pane` out; its space goes to its neighbour. A split left with one child is unwrapped. */
+  /** Takes `pane` out; its space goes to its neighbour. A stack left with one pane is unwrapped. */
   remove(pane: HTMLElement): void {
     const parent = pane.parentElement;
     if (!isSplit(parent)) return;
@@ -118,10 +141,196 @@ export class SplitView {
       setGrow(neighbour, grow(neighbour) + grow(pane));
     gap?.remove();
     pane.remove();
+    if (parent === this.strip) {
+      if (this.activeColumn === pane) this.activeColumn = null;
+      if (this.columns().length < SCROLL_FROM)
+        for (const each of this.columns()) setGrow(each, 1);
+      this.updateMode();
+      return;
+    }
     const [only, ...rest] = parent.children;
     if (only instanceof HTMLElement && rest.length === 0) {
       setGrow(only, grow(parent));
+      setColumnWidth(only, columnWidth(parent));
+      if (this.activeColumn === parent) this.activeColumn = only;
       parent.replaceWith(only);
     }
+    this.updateIndicators();
+  }
+
+  /** Marks `pane`'s column as active and slides it fully into view. */
+  reveal(pane: HTMLElement): void {
+    const column = this.columnOf(pane);
+    if (!column) return;
+    this.activeColumn = column;
+    this.scrollToColumn(column);
+    this.updateIndicators();
+  }
+
+  private get scrolling(): boolean {
+    return this.element.classList.contains("scrolling");
+  }
+
+  /** The strip's columns, in order. */
+  private columns(): HTMLElement[] {
+    return [...this.strip.children].filter(
+      (el): el is HTMLElement => el instanceof HTMLElement && !isDivider(el),
+    );
+  }
+
+  /** The column (a direct child of the strip) that holds `el`. */
+  private columnOf(el: HTMLElement): HTMLElement | null {
+    let node: HTMLElement | null = el;
+    while (node && node.parentElement !== this.strip) node = node.parentElement;
+    return node;
+  }
+
+  private updateMode(): void {
+    const columns = this.columns();
+    this.element.classList.toggle("scrolling", columns.length >= SCROLL_FROM);
+    this.dots.replaceChildren(
+      ...columns.map((column, index) => {
+        const dot = document.createElement("button");
+        dot.type = "button";
+        dot.className = "splits-dot";
+        dot.setAttribute("role", "tab");
+        dot.setAttribute("aria-label", `Pane ${index + 1}`);
+        dot.addEventListener("click", () => {
+          this.scrollToColumn(column);
+        });
+        return dot;
+      }),
+    );
+    if (!this.scrolling) this.scroller.scrollLeft = 0;
+    this.updateIndicators();
+  }
+
+  /** Dots for the columns in view and the active one, and fades on edges with more. */
+  private updateIndicators(): void {
+    if (!this.scrolling) return;
+    const left = this.scroller.scrollLeft;
+    const right = left + this.scroller.clientWidth;
+    this.columns().forEach((column, index) => {
+      const start = column.offsetLeft;
+      const end = start + column.offsetWidth;
+      const shown = Math.min(end, right) - Math.max(start, left);
+      const dot = this.dots.children[index];
+      dot?.classList.toggle("visible", shown >= column.offsetWidth / 2);
+      dot?.classList.toggle("active", column === this.activeColumn);
+      dot?.setAttribute("aria-selected", String(column === this.activeColumn));
+    });
+    const max = this.scroller.scrollWidth - this.scroller.clientWidth;
+    this.element.classList.toggle("more-left", left > 1);
+    this.element.classList.toggle("more-right", left < max - 1);
+  }
+
+  /** Scrolls the least needed to show all of `column` (its left edge, if wider than the view). */
+  private scrollToColumn(column: HTMLElement): void {
+    if (!this.scrolling) return;
+    const left = this.scroller.scrollLeft;
+    const view = this.scroller.clientWidth;
+    const start = column.offsetLeft;
+    const end = start + column.offsetWidth;
+    let target = left;
+    if (start < left || end - start > view) target = start;
+    else if (end > left + view) target = end - view;
+    if (target !== left)
+      this.scroller.scrollTo({ left: target, behavior: "smooth" });
+  }
+
+  private onWheel(event: WheelEvent): void {
+    if (!this.scrolling) return;
+    const sideways =
+      Math.abs(event.deltaX) > Math.abs(event.deltaY)
+        ? event.deltaX
+        : event.shiftKey
+          ? event.deltaY
+          : 0;
+    if (sideways === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.scroller.scrollLeft += sideways;
+    clearTimeout(this.snapTimer);
+    this.snapTimer = setTimeout(() => {
+      this.snap();
+    }, SNAP_DELAY_MS);
+  }
+
+  /** Lines the nearest column edge up with the view's left edge (or the row's end). */
+  private snap(): void {
+    const left = this.scroller.scrollLeft;
+    const max = this.scroller.scrollWidth - this.scroller.clientWidth;
+    let best = max;
+    for (const column of this.columns()) {
+      const start = Math.min(column.offsetLeft, max);
+      if (Math.abs(start - left) < Math.abs(best - left)) best = start;
+    }
+    if (Math.abs(best - left) > 1)
+      this.scroller.scrollTo({ left: best, behavior: "smooth" });
+  }
+
+  private divider(row: boolean): HTMLElement {
+    const el = document.createElement("div");
+    el.className = "split-divider";
+    el.setAttribute("role", "separator");
+    el.setAttribute("aria-orientation", row ? "vertical" : "horizontal");
+    el.addEventListener("pointerdown", (down) => {
+      const before = el.previousElementSibling;
+      const after = el.nextElementSibling;
+      if (!(before instanceof HTMLElement) || !(after instanceof HTMLElement))
+        return;
+      down.preventDefault();
+      el.setPointerCapture(down.pointerId);
+      const move =
+        row && this.scrolling
+          ? this.sizeColumn(before)
+          : this.shareSpace(before, after, row);
+      el.addEventListener("pointermove", move);
+      el.addEventListener(
+        "pointerup",
+        () => {
+          el.removeEventListener("pointermove", move);
+          this.updateIndicators();
+        },
+        { once: true },
+      );
+    });
+    return el;
+  }
+
+  /** A drag that moves space between `before` and `after`. */
+  private shareSpace(
+    before: HTMLElement,
+    after: HTMLElement,
+    row: boolean,
+  ): (event: PointerEvent) => void {
+    const start = (r: DOMRect): number => (row ? r.left : r.top);
+    const size = (r: DOMRect): number => (row ? r.width : r.height);
+    const first = before.getBoundingClientRect();
+    const total = size(first) + size(after.getBoundingClientRect());
+    const shares = grow(before) + grow(after);
+    return (event) => {
+      const pointer = row ? event.clientX : event.clientY;
+      const px = Math.min(
+        Math.max(pointer - start(first), MIN_PANE),
+        total - MIN_PANE,
+      );
+      const share = (shares * px) / total;
+      setGrow(before, share);
+      setGrow(after, shares - share);
+    };
+  }
+
+  /** A drag that sizes `column` alone while the row scrolls; the columns after it move along. */
+  private sizeColumn(column: HTMLElement): (event: PointerEvent) => void {
+    const left = column.getBoundingClientRect().left;
+    const view = this.scroller.clientWidth;
+    const gap =
+      parseFloat(getComputedStyle(this.element).getPropertyValue("--gap")) || 0;
+    return (event) => {
+      // The width formula in styles.css, solved for the share.
+      const share = (event.clientX - left + gap) / (view + gap);
+      setColumnWidth(column, Math.min(Math.max(share, MIN_COLUMN), 1));
+    };
   }
 }

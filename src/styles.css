@@ -549,7 +549,120 @@ body,
 }
 
 .splits {
+  position: relative;
   flex: 1;
+}
+
+/* Positioned, so column offsets (splitView.ts) are measured within the scrolled row. */
+.splits-scroller {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  /* For the column widths below (cqw is the visible width). */
+  container-type: inline-size;
+  overflow: hidden;
+}
+
+.split-strip {
+  flex: 1;
+}
+
+/* Three or more columns: each a share of the visible width, sliding sideways. The
+   scrollbar is hidden; the dots and edge fades show where you are. */
+.splits.scrolling {
+  --fade-left: 0px;
+  --fade-right: 0px;
+
+  & .splits-scroller {
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-left),
+      #000 calc(100% - var(--fade-right)),
+      transparent
+    );
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  &.more-left {
+    --fade-left: 24px;
+  }
+
+  &.more-right {
+    --fade-right: 24px;
+  }
+
+  & .split-strip {
+    flex: none;
+  }
+
+  /* Half the view (by default) less the gap, so two columns fill it exactly. */
+  & .split-strip > :not(.split-divider) {
+    flex: none;
+    width: calc(var(--column, 0.5) * (100cqw + var(--gap)) - var(--gap));
+  }
+}
+
+.splits-dots {
+  display: none;
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  z-index: 2;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  box-shadow: var(--card-shadow);
+  transform: translateX(-50%);
+}
+
+.splits.scrolling .splits-dots {
+  display: flex;
+}
+
+.splits-dot {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+
+  &::before {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--border);
+    content: "";
+    transition: background 120ms;
+  }
+
+  &.visible::before {
+    background: var(--fg-dim);
+  }
+
+  &.active::before {
+    background: var(--accent);
+  }
+
+  &:hover::before {
+    background: var(--fg);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    border-radius: 50%;
+  }
 }
 
 .split-column {
