@@ -38,6 +38,10 @@ const SCROLL_FROM = 3;
 /** A column's default and smallest width while scrolling, as a share of the view. */
 const COLUMN_WIDTH = 0.5;
 const MIN_COLUMN = 0.25;
+
+function clampWidth(value: number): number {
+  return Math.min(Math.max(value, MIN_COLUMN), 1);
+}
 /** Quiet time after the last sideways wheel event before snapping to a column. */
 const SNAP_DELAY_MS = 140;
 
@@ -73,6 +77,8 @@ export class SplitView {
   /** The column holding the active pane, marked in the dots. */
   private activeColumn: HTMLElement | null = null;
   private snapTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A new column's width while the row slides (the settings file's `columnWidth`). */
+  private newColumnWidth = COLUMN_WIDTH;
 
   /** `onResize` runs after a divider drag. */
   constructor(
@@ -117,10 +123,15 @@ export class SplitView {
       const column = this.columnOf(target);
       if (!column) return;
       setGrow(added, 1);
-      setColumnWidth(added, COLUMN_WIDTH);
+      setColumnWidth(added, this.newColumnWidth);
       column.after(this.divider(true), added);
-      // Back to equal shares, so a second column gets half.
-      for (const each of this.columns()) setGrow(each, 1);
+      // Back to equal shares, so a second column gets half. The first column has no
+      // width yet: it gets the new-column width too.
+      for (const each of this.columns()) {
+        setGrow(each, 1);
+        if (!each.style.getPropertyValue("--column"))
+          setColumnWidth(each, this.newColumnWidth);
+      }
       this.updateMode();
       return;
     }
@@ -186,6 +197,11 @@ export class SplitView {
     this.updateIndicators();
   }
 
+  /** Sets the width new columns get while the row slides; open columns keep theirs. */
+  setNewColumnWidth(value: number): void {
+    this.newColumnWidth = clampWidth(value);
+  }
+
   /** The columns left to right, with their panes and sizes. */
   shape(): ColumnShape[] {
     return this.columns().map((column) => ({
@@ -210,7 +226,7 @@ export class SplitView {
       const element = this.columns()[index];
       if (!element) return;
       setGrow(element, size.grow);
-      setColumnWidth(element, Math.min(Math.max(size.width, MIN_COLUMN), 1));
+      setColumnWidth(element, clampWidth(size.width));
       if (column.panes.length < 2) return;
       column.panes.forEach(({ pane }, row) => {
         const share = size.panes[row]?.grow;
@@ -384,7 +400,7 @@ export class SplitView {
     return (event) => {
       // The width formula in styles.css, solved for the share.
       const share = (event.clientX - left + gap) / (view + gap);
-      setColumnWidth(column, Math.min(Math.max(share, MIN_COLUMN), 1));
+      setColumnWidth(column, clampWidth(share));
     };
   }
 }

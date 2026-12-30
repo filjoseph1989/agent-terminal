@@ -280,10 +280,11 @@ export function hasClaudeSession(cwd: string): Promise<boolean> {
   return invoke<boolean>("has_claude_session", { cwd });
 }
 
-/** How to start `claude`: in which folder, and whether to continue its last session. */
+/** How to start `claude`: in which folder, whether to continue its last session, and extra flags. */
 export interface AgentStart {
   cwd: string;
   resume: boolean;
+  args: readonly string[];
 }
 
 /** Starts `claude` in the agent pane. Output arrives as raw bytes on `onData`. */
