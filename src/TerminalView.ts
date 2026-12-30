@@ -70,6 +70,9 @@ export async function createTerminal(
     fontFamily: appearance().fontFamily,
     fontSize: fontSize(),
     cursorBlink: true,
+    // No outline cursor while unfocused: at a shell prompt you type in the app's prompt
+    // line, so the shell's cursor would only mark the wrong place.
+    cursorInactiveStyle: "none",
     macOptionIsMeta: true,
     scrollback: 10_000,
     // Decorations (the `ls` icons) are still a proposed xterm API.

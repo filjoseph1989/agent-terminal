@@ -48,18 +48,39 @@ __at_precmd_first() {
   __at_report_commands
 }
 
-# Runs after the user's own precmd hooks so their theme can't bring back a full prompt:
-# the app draws its own prompt line, this one only marks commands in the scrollback.
+# Runs after the user's own precmd hooks so their theme can't bring back a full prompt.
+# The app draws its own prompt line, so the waiting prompt is empty; a command gets its
+# `❯` once it runs (__at_line_finish), to mark it in the scrollback.
 __at_precmd_last() {
-  PROMPT='%F{8}❯%f '
+  PROMPT=
   RPROMPT=
   __at_osc "133;A"
+}
+
+__at_line_finish() {
+  PROMPT='%F{8}❯%f '
+  zle .reset-prompt
 }
 
 __at_preexec() {
   __at_running=1
   __at_osc "133;C"
+  __at_erase_plain_cd "$1"
+}
+
+# After a plain `cd` (a folder click, or one typed) the app clears the screen and lists
+# the new folder. Erasing the echoed `❯ cd …` line now, in the same burst of output as
+# the echo, keeps it from flashing up first. Matches isPlainCd in router.ts.
+__at_erase_plain_cd() {
+  emulate -L zsh -o extended_glob
+  [[ $1 == [[:space:]]#cd([[:space:]]*|) ]] || return
+  [[ $1 == *[\;\&\|\<\>\`$'\n']* || $1 == *'$('* ]] && return
+  # The rows the prompt (`❯ `, two cells) and the command took.
+  local rows=$(( (2 + ${(m)#1} - 1) / COLUMNS + 1 ))
+  builtin printf '\e[%dA\r\e[J' $rows
 }
 
 precmd_functions=(__at_precmd_first ${precmd_functions:#__at_*} __at_precmd_last)
 preexec_functions=(${preexec_functions:#__at_*} __at_preexec)
+builtin autoload -Uz add-zle-hook-widget
+add-zle-hook-widget line-finish __at_line_finish
