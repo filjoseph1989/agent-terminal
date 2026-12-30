@@ -1,7 +1,8 @@
 //! GitButler branch colours for the editor panel: which applied GitButler branch last
 //! changed each line of a file. Lines come from `git blame` (working tree), and each
 //! branch's commits from `but status --json`; lines from commits already on the target
-//! branch, or not committed yet, belong to no branch.
+//! branch belong to no branch. Lines not committed yet belong to the stack the file's
+//! changes are assigned to (its top branch), if they're all assigned to one; else to none.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -27,8 +28,28 @@ struct Status {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Stack {
+    #[serde(default)]
+    assigned_changes: Vec<Change>,
     branches: Vec<Branch>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Change {
+    file_path: String,
+}
+
+/// `git blame`'s id for lines not committed yet.
+const UNCOMMITTED: &str = "0000000000000000000000000000000000000000";
+
+/// The applied branches with their commits, and which branch each file's uncommitted
+/// changes are assigned to (repo-relative paths).
+#[derive(Debug, PartialEq, Eq)]
+struct Workspace {
+    branches: Vec<(String, Vec<String>)>,
+    assigned: HashMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -45,19 +66,35 @@ struct Commit {
 }
 
 /// Applied branches, in `but status` order, each with its commit ids.
-fn parse_status(json: &str) -> Option<Vec<(String, Vec<String>)>> {
+fn parse_status(json: &str) -> Option<Workspace> {
     let status: Status = serde_json::from_str(json).ok()?;
-    Some(
-        status
-            .stacks
-            .into_iter()
-            .flat_map(|stack| stack.branches)
-            .map(|branch| {
-                let ids = branch.commits.into_iter().map(|c| c.commit_id).collect();
-                (branch.name, ids)
-            })
-            .collect(),
-    )
+    let mut branches = Vec::new();
+    // `None` once a file's changes are split over more than one stack.
+    let mut assigned: HashMap<String, Option<String>> = HashMap::new();
+    for stack in status.stacks {
+        // The top branch is listed first; new commits from the changes would go there.
+        if let Some(top) = stack.branches.first() {
+            for change in &stack.assigned_changes {
+                assigned
+                    .entry(change.file_path.clone())
+                    .and_modify(|owner| {
+                        if owner.as_deref() != Some(top.name.as_str()) {
+                            *owner = None;
+                        }
+                    })
+                    .or_insert_with(|| Some(top.name.clone()));
+            }
+        }
+        branches.extend(stack.branches.into_iter().map(|branch| {
+            let ids = branch.commits.into_iter().map(|c| c.commit_id).collect();
+            (branch.name, ids)
+        }));
+    }
+    let assigned = assigned
+        .into_iter()
+        .filter_map(|(path, owner)| owner.map(|owner| (path, owner)))
+        .collect();
+    Some(Workspace { branches, assigned })
 }
 
 /// Final line numbers for each commit in `git blame --porcelain` output.
@@ -80,16 +117,22 @@ fn parse_blame(porcelain: &str) -> HashMap<&str, Vec<u32>> {
 }
 
 /// Each branch that changed lines of the file, in `branches` order.
+/// Each branch's lines: from its commits, plus the uncommitted ones when the file's
+/// changes are assigned to it (`uncommitted_owner`).
 fn assign(
     branches: Vec<(String, Vec<String>)>,
     blame: &HashMap<&str, Vec<u32>>,
+    uncommitted_owner: Option<&str>,
 ) -> Vec<BranchLines> {
     branches
         .into_iter()
         .filter_map(|(branch, commits)| {
+            let owns_uncommitted = uncommitted_owner == Some(branch.as_str());
             let mut lines: Vec<u32> = commits
                 .iter()
-                .filter_map(|id| blame.get(id.as_str()))
+                .map(String::as_str)
+                .chain(owns_uncommitted.then_some(UNCOMMITTED))
+                .filter_map(|id| blame.get(id))
                 .flatten()
                 .copied()
                 .collect();
@@ -126,12 +169,19 @@ pub fn branch_lines(file: &Path) -> Option<Vec<BranchLines>> {
         return None;
     }
     let root = git::git(dir, &["rev-parse", "--show-toplevel"])?;
-    let branches = parse_status(&but_status(Path::new(root.trim()))?)?;
+    let workspace = parse_status(&but_status(Path::new(root.trim()))?)?;
+    // The file as `but status` names it: relative to the repository root.
+    let prefix = git::git(dir, &["rev-parse", "--show-prefix"]).unwrap_or_default();
+    let relative = format!("{}{name}", prefix.trim());
     // Untracked files have no blame: no branch has them yet.
     let Some(porcelain) = git::git(dir, &["blame", "--porcelain", "--", name]) else {
         return Some(Vec::new());
     };
-    Some(assign(branches, &parse_blame(&porcelain)))
+    Some(assign(
+        workspace.branches,
+        &parse_blame(&porcelain),
+        workspace.assigned.get(&relative).map(String::as_str),
+    ))
 }
 
 #[tauri::command]
@@ -155,7 +205,7 @@ mod tests {
                 {"name":"bottom","commits":[]}]},
             {"branches":[{"name":"other","commits":[{"commitId":"bbb"},{"commitId":"ccc"}]}]}]}"#;
         assert_eq!(
-            parse_status(json).unwrap(),
+            parse_status(json).unwrap().branches,
             [
                 ("top".to_string(), vec!["aaa".to_string()]),
                 ("bottom".to_string(), vec![]),
@@ -181,7 +231,7 @@ mod tests {
             ("second".to_string(), vec![B.to_string()]),
         ];
         assert_eq!(
-            assign(branches, &blame),
+            assign(branches, &blame, None),
             [
                 BranchLines {
                     branch: "first".into(),
@@ -193,6 +243,47 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn reads_which_stack_each_file_is_assigned_to() {
+        let json = r#"{"stacks":[
+            {"assignedChanges":[{"filePath":"a.rs"},{"filePath":"both.rs"}],
+             "branches":[{"name":"top","commits":[]},{"name":"bottom","commits":[]}]},
+            {"assignedChanges":[{"filePath":"b.rs"},{"filePath":"both.rs"}],
+             "branches":[{"name":"other","commits":[]}]}]}"#;
+        let assigned = parse_status(json).unwrap().assigned;
+        assert_eq!(assigned.len(), 2);
+        assert_eq!(assigned["a.rs"], "top");
+        assert_eq!(assigned["b.rs"], "other");
+    }
+
+    #[test]
+    fn gives_uncommitted_lines_to_the_assigned_branch() {
+        let porcelain =
+            format!("{A} 1 1 1\n\tone\n{UNCOMMITTED} 2 2 2\n\ttwo\n{UNCOMMITTED} 3 3\n\tthree\n");
+        let blame = parse_blame(&porcelain);
+        let branches = || {
+            vec![
+                ("first".to_string(), vec![A.to_string()]),
+                ("second".to_string(), vec![]),
+            ]
+        };
+        let lines = |owner| {
+            assign(branches(), &blame, owner)
+                .into_iter()
+                .map(|found| (found.branch, found.lines))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(lines(None), [("first".to_string(), vec![1])]);
+        assert_eq!(
+            lines(Some("second")),
+            [
+                ("first".to_string(), vec![1]),
+                ("second".to_string(), vec![2, 3])
+            ]
+        );
+        assert_eq!(lines(Some("first")), [("first".to_string(), vec![1, 2, 3])]);
     }
 
     #[test]
