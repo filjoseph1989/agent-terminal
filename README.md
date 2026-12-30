@@ -14,6 +14,7 @@ Built with Tauri 2 (Rust) and TypeScript, using xterm.js and CodeMirror 6.
   - `!cmd` always runs in the shell; `?text` or `@claude text` always goes to Claude.
   - Known commands, shell builtins and paths (`./x`) go to the shell; other text goes to Claude.
   - A sentence that merely starts with a command word ("open a pull request for this", "make the button blue") still goes to Claude: three or more words, nothing shell-like, and everyday English or a `?` at the end.
+  - `yes` on its own (or "yes please") is an answer for Claude, not the `yes` command that prints `y` forever. Piped, like `yes | rm -i *`, it still runs in the shell; `!yes` always does.
   - **Ctrl+Space** cycles the mode: auto → shell → agent. `mode shell|agent|auto` sets it.
 - **History:** ↑ / ↓ step through earlier lines, saved per launch folder.
 - **⌘K command palette:** type a few letters to find an action (new Claude session, show changes, mode, text size…, each with its shortcut), a recently opened file, or any file in the project (git-tracked and untracked, not ignored). ↑ / ↓ to pick, Enter to run or open, Esc to close.

@@ -11,6 +11,7 @@ const commands = new Set([
   "open",
   "npm",
   "echo",
+  "yes",
 ]);
 const at = (input: string, mode: Mode = "auto") =>
   route(input, { mode, isShellCommand: (word) => commands.has(word) });
@@ -32,6 +33,17 @@ describe("route", () => {
   it("recognizes built-ins", () => {
     expect(at("view a.py")).toEqual({ kind: "builtin", text: "view a.py" });
     expect(at("clear", "shell")).toEqual({ kind: "builtin", text: "clear" });
+  });
+
+  it("sends a bare `yes` to the agent as an answer, not to the endless command", () => {
+    expect(at("yes")).toEqual({ kind: "agent", text: "yes" });
+    expect(at("yes please")).toEqual({ kind: "agent", text: "yes please" });
+    expect(at("yes | rm -i a b")).toEqual({
+      kind: "shell",
+      text: "yes | rm -i a b",
+    });
+    expect(at("!yes")).toEqual({ kind: "shell", text: "yes" });
+    expect(at("yes", "shell")).toEqual({ kind: "shell", text: "yes" });
   });
 
   it("sends plain English to the agent", () => {

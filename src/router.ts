@@ -116,6 +116,15 @@ export function isPlainCd(text: string): boolean {
   return /^cd(\s|$)/.test(line) && !SHELL_CONTROL.test(line);
 }
 
+/**
+ * True for "yes" (or "yes please"…) typed as an answer. `yes` is also a command, but on
+ * its own it only prints `y` until stopped; it's used piped (`yes | rm -i *`), which
+ * still goes to the shell.
+ */
+function isReply(text: string): boolean {
+  return firstWord(text) === "yes" && !SHELL_CONTROL.test(text);
+}
+
 /** Returns where `input` should go, or `null` for an empty line. */
 export function route(input: string, ctx: RouterContext): Route | null {
   const text = input.trim();
@@ -138,7 +147,7 @@ export function route(input: string, ctx: RouterContext): Route | null {
   if (ENV_ASSIGNMENT.test(word) || PATH_LIKE.test(word))
     return { kind: "shell", text };
   // "open a pull request…" starts with a command but is a request for Claude.
-  if (ctx.isShellCommand(word) && !looksLikeEnglish(text))
+  if (ctx.isShellCommand(word) && !looksLikeEnglish(text) && !isReply(text))
     return { kind: "shell", text };
   return { kind: "agent", text };
 }
