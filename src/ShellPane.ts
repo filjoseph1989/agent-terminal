@@ -34,7 +34,10 @@ export class ShellPane {
   commands = new Set<string>();
   /** At its prompt: the prompt line types here (when this pane is active). */
   idle = false;
-  /** Set by a folder click or a plain `cd`: list the folder once `cd` has succeeded. */
+  /**
+   * List the folder at the next prompt: set by a folder click or a plain `cd` (cleared
+   * if it fails), and by a pane opened on a folder.
+   */
   listAfterCd = false;
   /** The last command's exit code, for the prompt line. */
   exitCode: number | null = null;
@@ -50,15 +53,17 @@ export class ShellPane {
 
   /**
    * Starts a shell in `cwd` inside a new pane. `place` puts the pane on the page before
-   * the terminal opens, so it starts at its real size. `greeting` is written first.
+   * the terminal opens, so it starts at its real size. `greeting` is written first;
+   * with `list`, the folder is listed once the first prompt shows.
    */
   static async create(
     cwd: string,
     events: ShellPaneEvents,
     place: (element: HTMLElement) => void,
-    greeting?: string,
+    { greeting, list = false }: { greeting?: string; list?: boolean } = {},
   ): Promise<ShellPane> {
     const pane = new ShellPane(cwd);
+    pane.listAfterCd = list;
     place(pane.element);
     pane.element.addEventListener("focusin", () => {
       events.focus(pane);

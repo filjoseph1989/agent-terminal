@@ -354,21 +354,24 @@ export async function startApp(root: HTMLElement): Promise<void> {
       return false;
     },
     contextMenu: (pane, event) => {
-      // Right-click on a name in an `ls` or `diff` list: copy-path menu. Elsewhere the
-      // usual menu shows.
-      const path = pane.fileList.hoveredPath;
-      if (!path) return;
+      // Right-click on a name in an `ls` or `diff` list: open-in-split (folders) and
+      // copy-path menu. Elsewhere the usual menu shows.
+      const entry = pane.fileList.hoveredEntry;
+      if (!entry) return;
       event.preventDefault();
-      showPathMenu(
-        path,
-        pane.cwd,
-        (text) => {
+      showPathMenu(entry.path, pane.cwd, {
+        onCopied: (text) => {
           prompt.notify(`Copied ${text}`);
         },
-        (err) => {
+        onError: (err) => {
           prompt.notify(String(err), "error");
         },
-      ).catch(logError);
+        split: entry.folder
+          ? (direction) => {
+              void splitPane(direction, pane, entry.path);
+            }
+          : undefined,
+      }).catch(logError);
     },
   };
 
@@ -382,7 +385,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       splits = new SplitView(element);
       layout.main.prepend(splits.element);
     },
-    welcome(version, new Date().getHours()),
+    { greeting: welcome(version, new Date().getHours()) },
   );
   panes.push(active);
   active.element.classList.add("active");
@@ -420,12 +423,24 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }
 
   /** ⌘D / ⌘⇧D: a new shell beside the active pane, in the active pane's folder. */
-  async function splitPane(direction: SplitDirection): Promise<void> {
-    const from = active;
+  /**
+   * Opens a pane beside or below `from`, in its folder; or in `folder`, which the new
+   * pane then lists (right-click on a folder in a list).
+   */
+  async function splitPane(
+    direction: SplitDirection,
+    from = active,
+    folder?: string,
+  ): Promise<void> {
     try {
-      const pane = await ShellPane.create(from.cwd, paneEvents, (element) => {
-        splits?.split(from.element, element, direction);
-      });
+      const pane = await ShellPane.create(
+        folder ?? from.cwd,
+        paneEvents,
+        (element) => {
+          splits?.split(from.element, element, direction);
+        },
+        { list: folder !== undefined },
+      );
       panes.push(pane);
       splits?.element.classList.add("multi");
       pane.fileList.setOpenPaths(openPaths);

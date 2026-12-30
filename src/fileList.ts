@@ -54,7 +54,15 @@ interface ClickableRow {
   width: number;
   /** Shown by the terminal while hovering; the entry's full path. */
   title: string;
+  /** A folder, which can be opened in a new pane. */
+  folder: boolean;
   activate: () => void;
+}
+
+/** The list entry under the mouse. */
+export interface HoveredEntry {
+  path: string;
+  folder: boolean;
 }
 
 export class FileList {
@@ -94,7 +102,10 @@ export class FileList {
               if (this.hovered === row) this.hovered = null;
             },
             // The terminal may keep a link from a list that was since cleared; ignore it.
-            activate: () => {
+            // It also activates links on any button's release, so a right-click (or
+            // ⌃-click) for the menu would open the entry too; only a plain click counts.
+            activate: (event) => {
+              if (event.button !== 0 || event.ctrlKey) return;
               if (!row.marker.isDisposed) row.activate();
             },
           },
@@ -117,10 +128,12 @@ export class FileList {
     this.stopAppearance();
   }
 
-  /** Full path of the list entry under the mouse, if any. */
-  get hoveredPath(): string | null {
+  /** The list entry under the mouse, if any. */
+  get hoveredEntry(): HoveredEntry | null {
     const row = this.hovered;
-    return row && !row.marker.isDisposed ? row.title : null;
+    return row && !row.marker.isDisposed
+      ? { path: row.title, folder: row.folder }
+      : null;
   }
 
   /**
@@ -154,6 +167,7 @@ export class FileList {
             start: INDENT.length,
             width: ICON_CELLS + 1 + cellWidth(name),
             title: entry.path,
+            folder: entry.kind === "dir",
             activate: () => {
               onOpen(entry);
             },
@@ -190,6 +204,7 @@ export class FileList {
         start: 3,
         width: cellWidth(name),
         title: file.path,
+        folder: false,
         activate: () => {
           onOpen(file);
         },
