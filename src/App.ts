@@ -62,6 +62,7 @@ import { CANCELLED, PromptLine, type AgentStatus } from "./PromptLine";
 import { isPlainCd, route, type Mode } from "./router";
 import { ARROW_DIRECTIONS, neighbor, type Direction } from "./paneNavigation";
 import { ShellPane, type ShellPaneEvents } from "./ShellPane";
+import { LayoutStore, type SavedLayout } from "./savedLayout";
 import { SplitView, type SplitDirection } from "./splitView";
 import { TitleBar } from "./titleBar";
 import { welcome } from "./welcome";
@@ -80,6 +81,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     getVersion(),
   ]);
   const recentFiles = new RecentFiles(localStorage, `recent:${launchDir}`);
+  const layoutStore = new LayoutStore(localStorage, `layout:${launchDir}`);
   // Settings apply before the terminals and editor are made, so they start in the
   // right theme and font; problems are reported once the prompt line exists.
   let settingsPath: string | null = null;
@@ -332,6 +334,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     },
     cwdChanged: (pane) => {
       if (pane === active) showCwd();
+      saveLayout();
     },
     exit: (pane) => {
       // `exit` in one of several panes closes it; the last one stays to show the exit.
@@ -379,11 +382,14 @@ export async function startApp(root: HTMLElement): Promise<void> {
   /** Every pane, in creation order; `active` is the one the prompt line types into. */
   const panes: ShellPane[] = [];
   let splits: SplitView | undefined;
+  const savedLayout = layoutStore.load();
+  /** True while the saved layout is being rebuilt, so the half-built one isn't saved. */
+  let restoring = false;
   let active = await ShellPane.create(
-    launchDir,
+    savedLayout?.columns[0]?.panes[0]?.cwd ?? launchDir,
     paneEvents,
     (element) => {
-      splits = new SplitView(element);
+      splits = new SplitView(element, saveLayout);
       layout.main.prepend(splits.element);
     },
     { greeting: welcome(version, new Date().getHours()) },
@@ -391,6 +397,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   panes.push(active);
   active.element.classList.add("active");
   showCwd();
+  if (savedLayout) await restoreLayout(savedLayout);
   await onClosePane(() => {
     if (panes.length > 1) closePane(active);
     else closeWindow().catch(logError);
@@ -423,6 +430,28 @@ export async function startApp(root: HTMLElement): Promise<void> {
     showCwd();
     prompt.setExitCode(pane.exitCode);
     syncPrompt();
+    saveLayout();
+  }
+
+  /** Starts a shell in `cwd` in a new pane beside or below `from`. */
+  async function addPane(
+    cwd: string,
+    from: ShellPane,
+    direction: SplitDirection,
+    list = false,
+  ): Promise<ShellPane> {
+    const pane = await ShellPane.create(
+      cwd,
+      paneEvents,
+      (element) => {
+        splits?.split(from.element, element, direction);
+      },
+      { list },
+    );
+    panes.push(pane);
+    splits?.element.classList.add("multi");
+    pane.fileList.setOpenPaths(openPaths);
+    return pane;
   }
 
   /**
@@ -435,21 +464,68 @@ export async function startApp(root: HTMLElement): Promise<void> {
     folder?: string,
   ): Promise<void> {
     try {
-      const pane = await ShellPane.create(
-        folder ?? from.cwd,
-        paneEvents,
-        (element) => {
-          splits?.split(from.element, element, direction);
-        },
-        { list: folder !== undefined },
+      activate(
+        await addPane(
+          folder ?? from.cwd,
+          from,
+          direction,
+          folder !== undefined,
+        ),
       );
-      panes.push(pane);
-      splits?.element.classList.add("multi");
-      pane.fileList.setOpenPaths(openPaths);
-      activate(pane);
     } catch (err) {
       prompt.notify(`Could not open a pane: ${String(err)}`, "error");
     }
+  }
+
+  /**
+   * Rebuilds the last window's panes around the first one: each column's top pane to
+   * the right of the previous column, the rest below it, then their sizes.
+   */
+  async function restoreLayout(saved: SavedLayout): Promise<void> {
+    restoring = true;
+    try {
+      let left = active;
+      for (const [index, column] of saved.columns.entries()) {
+        let above = left;
+        for (const [row, { cwd }] of column.panes.entries()) {
+          if (index === 0 && row === 0) continue;
+          above = await addPane(
+            cwd,
+            row === 0 ? left : above,
+            row === 0 ? "right" : "down",
+          );
+          if (row === 0) left = above;
+        }
+      }
+      splits?.resize(saved.columns);
+    } catch (err) {
+      prompt.notify(`Could not reopen every pane: ${String(err)}`, "error");
+    } finally {
+      restoring = false;
+    }
+    // Panes were made column by column, top to bottom: the saved order.
+    activate(panes[saved.active] ?? active);
+  }
+
+  /** Saves the panes' columns, sizes, folders and the active pane for the next window. */
+  function saveLayout(): void {
+    if (restoring || !splits) return;
+    const shape = splits.shape();
+    const cwdOf = new Map(panes.map((pane) => [pane.element, pane.cwd]));
+    const order = shape.flatMap((column) =>
+      column.panes.map(({ pane }) => pane),
+    );
+    layoutStore.save({
+      columns: shape.map((column) => ({
+        grow: column.grow,
+        width: column.width,
+        panes: column.panes.map(({ pane, grow }) => ({
+          cwd: cwdOf.get(pane) ?? launchDir,
+          grow,
+        })),
+      })),
+      active: Math.max(order.indexOf(active.element), 0),
+    });
   }
 
   /** ⌘W or `exit`: stops the pane's shell and gives its space to a neighbour. */
@@ -473,6 +549,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       prompt.setExitCode(next.exitCode);
       syncPrompt();
     }
+    saveLayout();
   }
 
   /** The pane next to `from` on screen in `direction`, if any. */

@@ -16,6 +16,21 @@
 
 export type SplitDirection = "right" | "down";
 
+/** A column's sizes, with its panes' sizes top to bottom. */
+export interface ColumnSizes {
+  /** Share of the width while columns share it. */
+  grow: number;
+  /** Share of the view while the row slides. */
+  width: number;
+  /** Each pane's share of the column's height. */
+  panes: readonly { grow: number }[];
+}
+
+/** A column as `shape()` reports it: its sizes and its panes. */
+export interface ColumnShape extends ColumnSizes {
+  panes: { pane: HTMLElement; grow: number }[];
+}
+
 /** Smallest pane size a divider drag leaves, in px. */
 const MIN_PANE = 80;
 /** Columns from which the row scrolls instead of sharing the width. */
@@ -59,7 +74,11 @@ export class SplitView {
   private activeColumn: HTMLElement | null = null;
   private snapTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(first: HTMLElement) {
+  /** `onResize` runs after a divider drag. */
+  constructor(
+    first: HTMLElement,
+    private readonly onResize: () => void = () => {},
+  ) {
     this.element.className = "splits";
     this.scroller.className = "splits-scroller";
     this.strip.className = "split split-row split-strip";
@@ -164,6 +183,40 @@ export class SplitView {
     if (!column) return;
     this.activeColumn = column;
     this.scrollToColumn(column);
+    this.updateIndicators();
+  }
+
+  /** The columns left to right, with their panes and sizes. */
+  shape(): ColumnShape[] {
+    return this.columns().map((column) => ({
+      grow: grow(column),
+      width: columnWidth(column),
+      panes: column.classList.contains("split-column")
+        ? [...column.children]
+            .filter(
+              (el): el is HTMLElement =>
+                el instanceof HTMLElement && !isDivider(el),
+            )
+            .map((pane) => ({ pane, grow: grow(pane) }))
+        : [{ pane: column, grow: 1 }],
+    }));
+  }
+
+  /** Sets the sizes of the columns and panes `shape()` reports, in the same order. */
+  resize(sizes: readonly ColumnSizes[]): void {
+    this.shape().forEach((column, index) => {
+      const size = sizes[index];
+      if (!size) return;
+      const element = this.columns()[index];
+      if (!element) return;
+      setGrow(element, size.grow);
+      setColumnWidth(element, Math.min(Math.max(size.width, MIN_COLUMN), 1));
+      if (column.panes.length < 2) return;
+      column.panes.forEach(({ pane }, row) => {
+        const share = size.panes[row]?.grow;
+        if (share !== undefined && share > 0) setGrow(pane, share);
+      });
+    });
     this.updateIndicators();
   }
 
@@ -291,6 +344,7 @@ export class SplitView {
         () => {
           el.removeEventListener("pointermove", move);
           this.updateIndicators();
+          this.onResize();
         },
         { once: true },
       );
