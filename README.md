@@ -139,7 +139,6 @@ Needs Rust, Node, pnpm and the `claude` CLI (signed in).
 ## Not built yet
 
 - More settings (extra `claude` flags, keybindings)
-- Tabs
 
 ## Known issues
 
