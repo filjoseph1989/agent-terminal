@@ -73,8 +73,8 @@ __at_preexec() {
 # the echo, keeps it from flashing up first. Matches isPlainCd in router.ts.
 __at_erase_plain_cd() {
   emulate -L zsh -o extended_glob
-  [[ $1 == [[:space:]]#cd([[:space:]]*|) ]] || return
-  [[ $1 == *[\;\&\|\<\>\`$'\n']* || $1 == *'$('* ]] && return
+  [[ $1 == [[:space:]]#cd([[:space:]]*|) ]] || return 0
+  [[ $1 == *[\;\&\|\<\>\`$'\n']* || $1 == *'$('* ]] && return 0
   # The rows the prompt (`❯ `, two cells) and the command took.
   local rows=$(( (2 + ${(m)#1} - 1) / COLUMNS + 1 ))
   builtin printf '\e[%dA\r\e[J' $rows
