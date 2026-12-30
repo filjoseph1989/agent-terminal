@@ -48,11 +48,13 @@ export class AgentPane {
    * continue the last session there (it may ask the user; `null` cancels the start, and
    * the call that started it rejects with {@link StartCancelled}). `onExit` runs when `claude`
    * ends (after a normal quit the pane has closed); the next `ask` starts it again.
+   * `args` gives the extra flags for each start (from the settings file).
    */
   constructor(
     private readonly cwd: () => string,
     private readonly chooseResume: (cwd: string) => Promise<boolean | null>,
     private readonly onExit: () => void,
+    private readonly args: () => readonly string[],
   ) {
     this.element.className = "agent-pane";
     this.element.hidden = true;
@@ -157,6 +159,7 @@ export class AgentPane {
 
   private async start(): Promise<Running> {
     const cwd = this.cwd();
+    const args = this.args();
     const resume = this.startNew ? false : await this.chooseResume(cwd);
     if (resume === null) {
       this.hide();
@@ -204,7 +207,7 @@ export class AgentPane {
 
     const session = await createTerminal(host, {
       spawn: (cols, rows, onData) =>
-        agentSpawn({ cwd, resume }, cols, rows, onData),
+        agentSpawn({ cwd, resume, args }, cols, rows, onData),
       onExit: (code) => {
         resolveReady();
         if (state.session) handleExit(state.session, code);
