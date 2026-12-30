@@ -29,7 +29,7 @@
   --card-shadow: none;
   --card-radius: 10px;
   /* Space between cards, and the draggable dividers. */
-  --gap: 6px;
+  --gap: 4px;
 
   color-scheme: dark;
   --font-size: 13px;
@@ -167,8 +167,22 @@ body,
 }
 
 .layout-divider {
+  position: relative;
   z-index: 1;
   flex: none;
+}
+
+/* The gap is thin, so the dividers grab a few pixels past it on each side. */
+.layout-divider::after,
+.split-divider::after {
+  position: absolute;
+  inset: 0 -3px;
+  content: "";
+}
+
+.layout-divider-horizontal::after,
+.split-column > .split-divider::after {
+  inset: -3px 0;
 }
 
 /* The gaps between cards are the dividers. */
@@ -543,6 +557,7 @@ body,
 }
 
 .split-divider {
+  position: relative;
   z-index: 1;
   flex: none;
 }
